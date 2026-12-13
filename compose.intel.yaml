@@ -1,0 +1,7 @@
+services:
+  vidhutch:
+  # For Intel VA-API, check `ls -ln /dev/dri` on the host. If the render device exists, add it to the service. Replace `RENDER_GID` with the numeric group ID of the render device on your host.
+    devices:
+      - "/dev/dri/${RENDER_DEVICE}:/dev/dri/renderD128:rw"
+    group_add:
+      - "${RENDER_GID}"

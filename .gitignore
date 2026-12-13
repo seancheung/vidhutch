@@ -1,0 +1,12 @@
+/.local/
+/data/
+/cache/
+/bin/
+*.exe
+node_modules/
+web/dist/*
+!web/dist/.keep
+launcher/dist/
+*.tsbuildinfo
+__pycache__/
+.env

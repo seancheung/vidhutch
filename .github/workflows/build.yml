@@ -1,0 +1,111 @@
+name: Build and release VidHutch
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+env:
+  STABLE_TAG: '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+jobs:
+  docker:
+    if: github.event.deleted != true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.1'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Test server and web application
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          npm ci --prefix web
+          npm test --prefix web
+          npm run build --prefix web
+          go test ./...
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: &image-tags |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,format=long,enable=${{ github.ref == 'refs/heads/main' }}
+            type=match,pattern=${{ env.STABLE_TAG }}
+      - uses: docker/login-action@v4
+        id: login
+        if: github.event_name == 'push' && steps.meta.outputs.version != ''
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build Debian image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: ${{ steps.login.outcome == 'success' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - uses: docker/metadata-action@v6
+        id: alpine
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: *image-tags
+          flavor: suffix=-alpine,onlatest=true
+      - name: Build Alpine image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: VARIANT=alpine
+          push: ${{ steps.login.outcome == 'success' }}
+          tags: ${{ steps.alpine.outputs.tags }}
+          labels: ${{ steps.alpine.outputs.labels }}
+
+  launcher:
+    if: github.event.deleted != true
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.1'
+      - name: Test and build the Windows launcher
+        id: launcher
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cmatch $env:STABLE_TAG) {
+            ./launcher/package.ps1 -Tag $env:GITHUB_REF_NAME
+            "zip=vidhutch-launcher-$env:GITHUB_REF_NAME-windows-amd64.zip" >> $env:GITHUB_OUTPUT
+          } else {
+            ./launcher/build.ps1
+          }
+      - name: Publish the Windows launcher
+        if: steps.launcher.outputs.zip != ''
+        working-directory: launcher/dist
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP: ${{ steps.launcher.outputs.zip }}
+        run: |
+          sha256sum "$ZIP" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "$ZIP" SHA256SUMS --verify-tag \
+            --title "VidHutch $GITHUB_REF_NAME" --notes "Windows x64 launcher"

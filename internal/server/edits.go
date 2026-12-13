@@ -1,0 +1,231 @@
+package server
+
+import (
+	"database/sql"
+	"net/http"
+	"strings"
+	"time"
+
+	"vidhutch/internal/queue"
+)
+
+func clean(raw string) (string, error) {
+	v := strings.TrimSpace(raw)
+	if v == "" || len(v) > 4096 || strings.IndexByte(v, 0) >= 0 {
+		return "", invalid
+	}
+	return v, nil
+}
+func touch(tx *sql.Tx, vid int64) error {
+	_, err := tx.Exec("UPDATE videos SET updated_at=max(updated_at+1,?) WHERE id=?", time.Now().UnixMilli(), vid)
+	return err
+}
+func (s *Server) edit(r *http.Request) (any, error) {
+	var in struct {
+		Title    *string
+		Tags     *[]string
+		Favorite *bool
+		Revision *int64
+		Version  *string
+	}
+	if body(r, &in) != nil {
+		return nil, invalid
+	}
+	vid := id(r)
+	err := s.write(func(tx *sql.Tx) error {
+		var rev int64
+		var version string
+		if err := tx.QueryRow("SELECT v.updated_at,f.source_version"+videoFrom+" WHERE v.id=?", vid).Scan(&rev, &version); err != nil {
+			return err
+		}
+		if in.Revision != nil && *in.Revision != rev || in.Version != nil && *in.Version != version {
+			return conflict
+		}
+		if in.Title != nil {
+			title, err := clean(*in.Title)
+			if err != nil {
+				return err
+			}
+			// Saving tags also submits the title. Only a changed title is a manual override.
+			if _, err = tx.Exec("UPDATE videos SET title=?,title_edited=1 WHERE id=? AND title<>?", title, vid, title); err != nil {
+				return err
+			}
+		}
+		if in.Favorite != nil {
+			if _, err := tx.Exec("UPDATE videos SET is_favorite=? WHERE id=?", *in.Favorite, vid); err != nil {
+				return err
+			}
+		}
+		if in.Tags != nil {
+			if len(*in.Tags) > maxVideoTags {
+				return invalid
+			}
+			if _, err := tx.Exec("DELETE FROM video_tags WHERE video_id=?", vid); err != nil {
+				return err
+			}
+			if err := queue.AddVideoTags(tx, vid, *in.Tags); err != nil {
+				return err
+			}
+		}
+		return touch(tx, vid)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.detail(r)
+}
+
+func (s *Server) marker(r *http.Request) (any, error) {
+	var in struct {
+		Name     *string
+		Position *int64 `json:"position_ms"`
+		Version  *string
+		Generate *bool `json:"generate_thumbnail"`
+	}
+	if r.Method != "DELETE" && body(r, &in) != nil {
+		return nil, invalid
+	}
+	vid, mid := id(r), number(r.PathValue("marker"))
+	if mid != 0 && in.Generate != nil {
+		return nil, invalid
+	}
+	err := s.write(func(tx *sql.Tx) error {
+		var dur sql.NullInt64
+		var version string
+		if err := tx.QueryRow("SELECT f.duration_ms,f.source_version"+videoFrom+" WHERE v.id=?", vid).Scan(&dur, &version); err != nil {
+			return err
+		}
+		if in.Version != nil && *in.Version != version {
+			return conflict
+		}
+		var name string
+		var pos int64
+		var generate bool
+		if mid != 0 {
+			if err := tx.QueryRow("SELECT name,position_ms FROM markers WHERE id=? AND video_id=?", mid, vid).Scan(&name, &pos); err != nil {
+				return err
+			}
+		} else {
+			if in.Position == nil {
+				return invalid
+			}
+			if in.Name == nil {
+				if err := tx.QueryRow("SELECT 'Marker ' || (count(*)+1) FROM markers WHERE video_id=?", vid).Scan(&name); err != nil {
+					return err
+				}
+			}
+			if in.Generate != nil {
+				generate = *in.Generate
+			} else if err := tx.QueryRow("SELECT value='true' FROM settings WHERE key='player.generate_marker_thumbnails'").Scan(&generate); err != nil {
+				return err
+			}
+		}
+		if in.Name != nil {
+			var err error
+			if name, err = clean(*in.Name); err != nil {
+				return err
+			}
+		}
+		moved := in.Position != nil && *in.Position != pos
+		if mid != 0 && (r.Method == "DELETE" || moved) {
+			pending, err := queue.CancelMarkerThumbnail(tx, mid)
+			if err != nil {
+				return err
+			}
+			if r.Method == "DELETE" {
+				if _, err := tx.Exec("DELETE FROM markers WHERE id=?", mid); err != nil {
+					return err
+				}
+				return touch(tx, vid)
+			}
+			// A frame belongs to a specific timestamp. Only replace one that was requested.
+			result, err := tx.Exec("DELETE FROM marker_thumbnails WHERE marker_id=?", mid)
+			if err != nil {
+				return err
+			}
+			count, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			generate = pending || count > 0
+		}
+		if mid == 0 || moved {
+			pos = *in.Position
+			if !dur.Valid || pos < 0 || pos >= dur.Int64 {
+				return fault("out_of_range")
+			}
+		}
+		now := time.Now().UnixMilli()
+		if mid == 0 {
+			if err := tx.QueryRow("INSERT INTO markers(video_id,name,position_ms,created_at,updated_at) VALUES(?,?,?,?,?) RETURNING id", vid, name, pos, now, now).Scan(&mid); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec("UPDATE markers SET name=?,position_ms=?,updated_at=max(updated_at,?) WHERE id=?", name, pos, now, mid); err != nil {
+			return err
+		}
+		if generate {
+			if err := queue.EnqueueMarkerThumbnail(tx, mid); err != nil {
+				return err
+			}
+		}
+		return touch(tx, vid)
+	})
+	return object{"id": mid}, err
+}
+
+// Relinking requires a fresh comparison of both records. A manual scan
+// supplies candidate IDs without allowing arbitrary paths over HTTP.
+func (s *Server) relink(r *http.Request) (any, error) {
+	var in struct {
+		Target, Revision, TargetRevision int64
+		Version, TargetVersion, Title    string
+	}
+	if body(r, &in) != nil || in.Target <= 0 || in.Target == id(r) || (in.Title != "old" && in.Title != "new") {
+		return nil, invalid
+	}
+	if _, err := s.source(in.Target); err != nil {
+		return nil, err
+	}
+	vid := id(r)
+	var previous string
+	err := s.write(func(tx *sql.Tx) error {
+		old, err := one(tx, "SELECT v.title_edited,"+fields+videoFrom+" WHERE v.id=? AND f.status='missing'", vid)
+		if err != nil {
+			return conflict
+		}
+		next, err := one(tx, "SELECT v.title_edited,"+fields+videoFrom+" WHERE v.id=? AND f.status='ready' AND r.enabled=1", in.Target)
+		if err != nil || old["updated_at"] != in.Revision || next["updated_at"] != in.TargetRevision || old["source_version"] != in.Version || next["source_version"] != in.TargetVersion {
+			return conflict
+		}
+		keep := old
+		if in.Title == "new" {
+			keep = next
+		}
+		// Keep the image belonging to the new source, if it has one.
+		err = tx.QueryRow("DELETE FROM thumbnails WHERE video_id=? RETURNING path", vid).Scan(&previous)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		for _, op := range []struct {
+			stmt string
+			args []any
+		}{
+			{"INSERT OR IGNORE INTO video_tags SELECT ?,tag_id FROM video_tags WHERE video_id=?", []any{vid, in.Target}},
+			{"UPDATE markers SET video_id=? WHERE video_id=?", []any{vid, in.Target}},
+			{"UPDATE thumbnails SET video_id=? WHERE video_id=?", []any{vid, in.Target}},
+			{"UPDATE jobs SET status='cancelled',finished_at=?,error_message='source_changed' WHERE media_file_id=? AND type IN ('thumbnail','marker_thumbnail') AND status IN ('queued','running')", []any{time.Now().UnixMilli(), next["media_file_id"]}},
+			{"DELETE FROM videos WHERE id=?", []any{in.Target}},
+			{"UPDATE videos SET title=?,title_edited=?,is_favorite=is_favorite OR ?,media_file_id=? WHERE id=?", []any{keep["title"], keep["title_edited"], next["is_favorite"], next["media_file_id"], vid}},
+		} {
+			if _, err := tx.Exec(op.stmt, op.args...); err != nil {
+				return err
+			}
+		}
+		return touch(tx, vid)
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.queue.RemoveThumbnail(previous)
+	return s.detail(r)
+}

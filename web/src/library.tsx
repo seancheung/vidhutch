@@ -1,0 +1,416 @@
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { Link, useSearchParams, useLocation } from 'react-router-dom'
+import {
+  ArrowDown,
+  ArrowUp,
+  CirclePlay,
+  Heart,
+  LayoutGrid,
+  List,
+  Search,
+  SlidersHorizontal,
+  Video as VideoIcon,
+  X,
+  Bookmark,
+  FolderOpen,
+  LoaderCircle,
+  ZoomIn,
+} from 'lucide-react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { usePrefs, useI18n } from './i18n'
+import { type Item, type Page, clock, pathOf, useData, useSummary, useLibraries, useRoots } from './api'
+import { Button, Input, Select, Menu, MenuCheckbox, Loading, Pager, Problem } from './ui'
+import { ScopePicker } from './filters/ScopePicker'
+import { type ThumbnailImage, useThumbnailImage, useThumbnailPreview } from './ThumbnailPreview'
+import {
+  orderFrom,
+  pageFrom,
+  scopeFrom,
+  searchFields,
+  searchFieldsFrom,
+  sortFrom,
+  toggleSearchField,
+  withScope,
+  videoSearch,
+  videoSorts,
+} from './filters'
+import artwork from './archive.svg'
+import './filters.css'
+
+export default function Home() {
+  const { t, locale } = useI18n()
+  const [params, setParams] = useSearchParams()
+  const pref = usePrefs()
+  const view = params.get('view') || pref.view
+  const query = params.get('q') || '',
+    favorite = params.get('favorite') === '1',
+    available = params.get('available') === '1',
+    order = orderFrom(params),
+    page = pageFrom(params)
+  const fields = searchFieldsFrom(params)
+  const customFields = fields.length !== searchFields.length
+  const searchLabel = customFields
+    ? t('filter.searchIn', {
+        fields: new Intl.ListFormat(locale).format(fields.map((field) => t(field).toLowerCase())),
+      })
+    : t('search')
+  const library = scopeFrom(params, 'library'),
+    root = scopeFrom(params, 'root')
+  const invalid = library.invalid || root.invalid
+  const hasScope = library.values.length > 0 || root.values.length > 0
+  const scope = videoSearch(params)
+  const [draft, setDraft] = useState(query),
+    [composing, compose] = useState(false)
+  const { data: summary } = useSummary()
+  const rootsQuery = useRoots(),
+    librariesQuery = useLibraries()
+  const roots = rootsQuery.data ?? [],
+    libraries = librariesQuery.data ?? []
+  const selection = { library: library.values, root: root.values }
+  const applyScope = (value: typeof selection) => {
+    const next = withScope(params, value)
+    const changed = (['library', 'root'] as const).some((key) => {
+      const ids = next.getAll(key)
+      return ids.length !== selection[key].length || ids.some((id, index) => id !== selection[key][index])
+    })
+    if (changed) setParams(next)
+  }
+  const videos = useData<Page<Item>>('/videos?' + scope, !invalid)
+  const results = videos.data
+  const change = (key: string, val: string, replace = false) => {
+    const next = new URLSearchParams(params)
+    if (key !== 'view' && key !== 'page') next.delete('page')
+    if (val) next.set(key, val)
+    else next.delete(key)
+    setParams(next, { replace })
+  }
+  useEffect(() => setDraft(query), [query])
+  useEffect(() => {
+    if (!composing && draft !== query) {
+      const timer = setTimeout(() => change('q', draft, true), 250)
+      return () => clearTimeout(timer)
+    }
+  }, [draft, composing, query, params])
+  useEffect(() => {
+    if (results && page > 1 && (page - 1) * 60 >= results.total)
+      change('page', String(Math.max(1, Math.ceil(results.total / 60))), true)
+  }, [results, page])
+  const reset = () => {
+    const next = new URLSearchParams(params)
+    for (const key of ['root', 'library', 'page', 'q', 'fields', 'favorite', 'available', 'status'])
+      next.delete(key)
+    setDraft('')
+    setParams(next)
+  }
+  const narrowed = !!(query || favorite || available || params.get('status'))
+  const hasFilters = hasScope || narrowed
+  const canScan =
+    (summary?.eligible ?? roots.filter((folder) => folder.enabled && folder.available).length) > 0
+  const empty = narrowed
+    ? 'noneFound'
+    : hasScope
+      ? 'filter.emptyScope'
+      : summary?.scanning
+        ? 'scanning'
+        : !libraries.length
+          ? 'filter.firstLibrary'
+          : !roots.length
+            ? 'filter.firstFolder'
+            : !canScan
+              ? 'filter.noneEligible'
+              : 'filter.notScanned'
+  const loadingFilters = rootsQuery.isPending || librariesQuery.isPending
+  return (
+    <section className="page library">
+      <header className="heading">
+        <h1>{t('home')}</h1>
+        {results && !invalid && <span className="count">{t('total', { count: results.total })}</span>}
+      </header>
+      <div className="toolbar">
+        <ScopePicker libraries={libraries} roots={roots} selection={selection} onApply={applyScope} />
+        <div className="search field">
+          <Search />
+          <Input
+            value={draft}
+            onCompositionStart={() => compose(true)}
+            onCompositionEnd={() => compose(false)}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={searchLabel}
+            aria-label={searchLabel}
+          />
+          {draft && (
+            <Button variant="ghost" className="icon" aria-label={t('clear')} onClick={() => setDraft('')}>
+              <X />
+            </Button>
+          )}
+          <Menu
+            trigger={
+              <Button
+                variant="ghost"
+                className="icon search-fields"
+                aria-label={t('filter.searchFields')}
+                title={t('filter.searchFields')}
+                aria-pressed={customFields}
+              >
+                <SlidersHorizontal />
+              </Button>
+            }
+          >
+            <div className="search-fields-menu">
+              <div className="muted px-3 py-2">{t('filter.searchFields')}</div>
+              {searchFields.map((field) => (
+                <MenuCheckbox
+                  key={field}
+                  text={t(field)}
+                  checked={fields.includes(field)}
+                  disabled={fields.length === 1 && fields.includes(field)}
+                  onChange={() => setParams(toggleSearchField(params, field))}
+                >
+                  {t(field)}
+                </MenuCheckbox>
+              ))}
+            </div>
+          </Menu>
+        </div>
+        <div className="scope-tools">
+          <Button
+            aria-label={t('favorite')}
+            title={t('favorite')}
+            className="icon"
+            aria-pressed={favorite}
+            onClick={() => change('favorite', favorite ? '' : '1')}
+          >
+            <Heart fill={favorite ? 'currentColor' : 'none'} />
+          </Button>
+          <Button
+            aria-label={t('filter.available')}
+            title={t('filter.available')}
+            className="icon"
+            aria-pressed={available}
+            onClick={() => change('available', available ? '' : '1')}
+          >
+            <CirclePlay />
+          </Button>
+          <div className="segment">
+            <Select
+              label={t('sort')}
+              value={sortFrom(params)}
+              items={videoSorts.map((value) => ({ value, label: t(value) }))}
+              onChange={(value) => change('sort', value)}
+            />
+            <Button
+              className="icon"
+              title={t(order)}
+              aria-label={t(order)}
+              onClick={() => change('order', order === 'desc' ? 'asc' : 'desc')}
+            >
+              {order === 'desc' ? <ArrowDown /> : <ArrowUp />}
+            </Button>
+          </div>
+          <div className="segment views">
+            {(['grid', 'list'] as const).map((mode) => (
+              <Button
+                key={mode}
+                aria-label={t(mode)}
+                title={t(mode)}
+                className="icon"
+                aria-pressed={view === mode}
+                onClick={() => {
+                  pref.update({ view: mode })
+                  change('view', mode)
+                }}
+              >
+                {mode === 'grid' ? <LayoutGrid /> : <List />}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <Problem
+        error={videos.error || rootsQuery.error || librariesQuery.error}
+        retry={() => {
+          if (!invalid) void videos.refetch()
+          void rootsQuery.refetch()
+          void librariesQuery.refetch()
+        }}
+      />
+      {invalid ? (
+        <div className="notice warning" role="alert">
+          {t('filter.invalid')}
+          <Link className="accent" to="/libraries">
+            {t('filter.manage')}
+          </Link>
+        </div>
+      ) : !results || loadingFilters ? (
+        !videos.error && <Loading />
+      ) : results.items.length ? (
+        <>
+          <BrowserRows
+            key={scope}
+            view={view}
+            items={results.items}
+            markerQuery={fields.includes('markers') ? query.trim().toLowerCase() : ''}
+          />
+          <Pager page={page} total={results.total} setPage={(n) => change('page', String(n))} />
+        </>
+      ) : (
+        <div className="empty">
+          <img src={artwork} alt="" />
+          <h2>{t(empty)}</h2>
+          {!hasFilters && !summary?.scanning && <p>{t(empty + '.help')}</p>}
+          {hasFilters ? (
+            <Button onClick={() => reset()}>{t('clearFilters')}</Button>
+          ) : summary?.scanning ? (
+            <Link className="accent" to="/tasks?tab=scans">
+              {t('discovered', { count: summary.discovered })}
+            </Link>
+          ) : null}
+          <Link className={hasFilters ? 'accent' : 'btn primary'} to="/libraries">
+            {!hasFilters && <FolderOpen />}
+            {t('filter.manage')}
+          </Link>
+        </div>
+      )}
+    </section>
+  )
+}
+type Anchor = { id: number; index: number; offset: number }
+const positions = new Map<string, Anchor>()
+function BrowserRows({ items, view, markerQuery }: { items: Item[]; view: string; markerQuery: string }) {
+  const { t, size } = useI18n()
+  const scroll = useRef<HTMLDivElement>(null)
+  const loc = useLocation()
+  // A fresh card link starts at the top even if its URL has been visited
+  // before. Only view switches and resizes reuse this component's anchor.
+  const last = useRef<Anchor | undefined>(undefined)
+  const [width, setWidth] = useState(0)
+  const preview = useThumbnailPreview()
+  const list = view === 'list'
+  const cols = list ? 1 : Math.max(1, Math.floor((width + 18) / 262))
+  const height = list ? 94 : Math.ceil((((width - 18 * (cols - 1)) / cols) * 9) / 16) + 86
+  const rows = useVirtualizer({
+    count: Math.ceil(items.length / cols),
+    getScrollElement: () => scroll.current,
+    estimateSize: () => height,
+    getItemKey: (i) => items[i * cols].id,
+    overscan: 2,
+  })
+  useLayoutEffect(() => {
+    const node = scroll.current!
+    const watch = new ResizeObserver(() => setWidth(node.clientWidth))
+    watch.observe(node)
+    setWidth(node.clientWidth)
+    return () => watch.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const node = scroll.current!
+    if (!width) return
+    rows.measure()
+    const anchor = positions.get(loc.key) ?? last.current
+    if (anchor) {
+      const found = items.findIndex((x) => x.id === anchor.id)
+      const index = found < 0 ? Math.min(anchor.index, items.length - 1) : found
+      node.scrollTop = Math.floor(index / cols) * height + Math.min(anchor.offset, height - 1)
+    }
+    const remember = () => {
+      const index = Math.floor(node.scrollTop / height) * cols
+      if (items[index]) {
+        last.current = { id: items[index].id, index, offset: node.scrollTop % height }
+        positions.set(loc.key, last.current)
+      }
+    }
+    remember()
+    node.addEventListener('scroll', remember)
+    return () => {
+      node.removeEventListener('scroll', remember)
+    }
+  }, [width, height, loc.key, cols, view, items])
+  return (
+    <div className="results" ref={scroll}>
+      <div className="relative" style={{ height: rows.getTotalSize() }}>
+        {rows.getVirtualItems().map((row) => (
+          <div
+            className="video-row"
+            key={row.key}
+            style={{
+              transform: `translateY(${row.start}px)`,
+              gridTemplateColumns: `repeat(${cols},minmax(0,1fr))`,
+            }}
+          >
+            {items.slice(row.index * cols, (row.index + 1) * cols).map((v) => {
+              const mark = markerQuery && v.markers.find((m) => m.name.toLowerCase().includes(markerQuery))
+              const state = { from: loc.pathname + loc.search }
+              return (
+                <article key={v.id} className={list ? 'video-item list-item' : 'video-item'}>
+                  <Link to={'/videos/' + v.id} state={state} aria-label={v.title} className="open-video" />
+                  <div className="poster">
+                    <Thumbnail key={v.thumbnail_url} video={v} preview={preview.show} />
+                    {(!v.enabled || !v.available || v.status !== 'ready') && (
+                      <span className="stamp left">
+                        {t(!v.enabled ? 'off' : !v.available ? 'filter.unavailable' : v.status)}
+                      </span>
+                    )}
+                    <span className="stamp">{clock(v.duration_ms)}</span>
+                  </div>
+                  <div className="caption">
+                    <h3 className="truncate" title={v.title}>
+                      {v.title}
+                    </h3>
+                    {list && (
+                      <div className="muted truncate" title={pathOf(v)}>
+                        {pathOf(v)}
+                      </div>
+                    )}
+                    <div className="meta">
+                      {mark ? (
+                        <Link to={`/videos/${v.id}?marker=${mark.id}`} state={state} className="hit">
+                          <Bookmark size={13} />
+                          {clock(mark.position_ms, true)} · {mark.name}
+                        </Link>
+                      ) : (
+                        <>
+                          {v.height && <span>{list ? v.width + ' × ' + v.height : v.height + 'p'}</span>}
+                          <span>{size(v.size_bytes)}</span>
+                          <span className="truncate">{v.tags.join(' · ')}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {v.is_favorite && (
+                    <Heart size={17} fill="currentColor" className="favorite" aria-label={t('favorited')} />
+                  )}
+                </article>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+      {preview.dialog}
+    </div>
+  )
+}
+function Thumbnail({ video: v, preview }: { video: Item; preview: (image: ThumbnailImage) => void }) {
+  const { t } = useI18n()
+  const { image, thumbnail } = useThumbnailImage(v, 'card')
+  if (image)
+    return (
+      <>
+        {image}
+        {thumbnail && (
+          <Button
+            variant="bare"
+            className="thumbnail-zoom"
+            aria-label={t('previewThumbnail')}
+            title={t('previewThumbnail')}
+            aria-haspopup="dialog"
+            onClick={() => preview(thumbnail)}
+          >
+            <ZoomIn size={18} />
+          </Button>
+        )}
+      </>
+    )
+  if (v.thumbnail_status === 'queued' || v.thumbnail_status === 'running')
+    return <LoaderCircle className="animate-spin" aria-label={t('pending')} />
+  return <VideoIcon size={28} />
+}

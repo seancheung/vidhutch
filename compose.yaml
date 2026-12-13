@@ -1,0 +1,28 @@
+services:
+  vidhutch:
+    image: ${VIDHUTCH_IMAGE:-vidhutch:local}
+    build: .
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "${VIDHUTCH_BIND:-127.0.0.1}:8080:8080"
+    environment:
+      VIDHUTCH_MEDIA: /media/home:/media/travel
+    volumes:
+      - data:/data
+      - cache:/cache
+      - type: bind
+        source: ${MEDIA_HOME:-/volume1/video/home}
+        target: /media/home
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MEDIA_TRAVEL:-/volume1/video/travel}
+        target: /media/travel
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  data:
+  cache:

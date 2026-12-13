@@ -1,0 +1,14 @@
+*
+!Dockerfile
+!cmd/
+!go.mod
+!go.sum
+!internal/
+!launcher/
+launcher/*
+!launcher/share/
+!web/
+web/node_modules/
+web/dist/
+web/.env*
+web/*.tsbuildinfo

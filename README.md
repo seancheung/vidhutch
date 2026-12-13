@@ -1,0 +1,115 @@
+# VidHutch
+
+[VidHutch](https://github.com/seancheung/vidhutch) turns your video folders into a self-hosted library you can search and watch in a browser. It stores metadata and thumbnails separately and leaves your original files untouched.
+
+## Features
+
+- **Organize** videos across libraries. Extract titles and tags from filenames or edit them by hand.
+- **Find** videos by title, path, tag or marker. Filter by library, folder or favorites.
+- **Preview** videos with thumbnail grids, uploaded images or frames captured during playback. Add timestamped markers with optional thumbnails.
+- **Watch** with direct playback or HLS transcoding. Switch resolution during playback or open the original in mpv or VLC.
+- **Track** scans, thumbnail generation and bulk title and tag extraction in the task queue.
+
+## Deploy with Docker
+
+Choose a Linux amd64 image from GitHub Container Registry. Both images support CPU transcoding.
+
+| Image tag | Base | Hardware encoders in automatic selection order |
+| --- | --- | --- |
+| `latest` | Debian | Intel QSV → VAAPI → NVIDIA NVENC |
+| `latest-alpine` | Alpine 3.22 | Intel QSV → VAAPI |
+
+To pin a version, use a release tag such as `v1.2.3` or `v1.2.3-alpine`. Save the following as `compose.yaml` and replace `/srv/videos` with the absolute path to your video folder.
+
+```yaml
+services:
+  vidhutch:
+    image: ghcr.io/seancheung/vidhutch:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      VIDHUTCH_MEDIA: /media/videos
+    volumes:
+      - /srv/videos:/media/videos:ro
+      - data:/data
+      - cache:/cache
+
+volumes:
+  data:
+  cache:
+```
+
+**Network access** is local by default. To use VidHutch from other devices, replace `127.0.0.1` with the host’s private IP address. Keep access limited to a trusted network. Anyone who can reach the service can read the originals and edit the library.
+
+Run these commands in the same directory to start or update VidHutch.
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Open [Libraries](http://127.0.0.1:8080/libraries), add a library with at least one folder, then choose **Scan**. Docker keeps the database, covers and thumbnails in the `data` volume and temporary playback files in `cache`.
+
+### Hardware acceleration
+
+Save the [Intel](compose.intel.yaml) or [NVIDIA](compose.nvidia.yaml) Compose file alongside `compose.yaml`. Use the same pair of files when updating VidHutch.
+
+**Intel QSV and VAAPI** work with both images. Run `ls -ln /dev/dri` on the Docker host and find the Intel render device. In `.env` next to `compose.yaml`, set `RENDER_DEVICE` to its filename and `RENDER_GID` to its numeric group ID (the fourth column). Replace both example values with yours.
+
+```dotenv
+RENDER_DEVICE=renderD128
+RENDER_GID=937
+```
+
+The Intel Compose file maps the selected device to `/dev/dri/renderD128` inside the container. Both images use the bundled Intel media driver by default (`LIBVA_DRIVER_NAME=iHD`).
+
+```sh
+docker compose -f compose.yaml -f compose.intel.yaml up -d
+```
+
+**NVIDIA NVENC** requires the Debian image. Install the NVIDIA driver and NVIDIA Container Toolkit on the host.
+
+```sh
+docker compose -f compose.yaml -f compose.nvidia.yaml up -d
+```
+
+Open **Settings → Test encoders** to verify hardware acceleration.
+
+## Use the Windows launcher for mpv or VLC
+
+The optional Windows x64 launcher can start playback from the beginning, the current browser position or a marker.
+
+1. Install mpv or VLC on the playback PC. Download the launcher ZIP from the matching [GitHub release](https://github.com/seancheung/vidhutch/releases) and extract it.
+2. Run `VidHutchLauncher.exe`, enter the server address you use in your browser and select `mpv.exe` or `vlc.exe`. Choose **Save & install** to register `vidhutch://` for your Windows account.
+3. In VidHutch, choose **Open externally** on a video or marker and allow the browser to launch the player.
+
+Playback uses HTTP by default. If the PC can access the files directly, configure a folder prefix such as `file:///D:/Videos`, `smb://fileserver/Movies` or `ftp://fileserver/Movies`. See the [launcher guide](launcher/README.md) for server trust and per-folder overrides.
+
+## Local development
+
+Install Go 1.26+, Node.js 22.12+ and npm. Put `ffmpeg` and `ffprobe` on your `PATH`. Run both servers from the repository root in separate terminals.
+
+Start the **Go API** with the absolute path to your videos. Separate multiple paths with `:` on Linux or `;` on Windows.
+
+```sh
+go run ./cmd/vidhutch -media "/path/to/videos"
+```
+
+Start the **React UI** in the second terminal. Vite serves [localhost:5173](http://localhost:5173/) and proxies `/api` to `127.0.0.1:8080`.
+
+```sh
+npm ci --prefix web
+npm run dev --prefix web
+```
+
+To **test and build** a standalone server, build the frontend first so Go embeds the current UI.
+
+```sh
+npm test --prefix web
+go test ./...
+npm run build --prefix web
+go build -o bin/vidhutch ./cmd/vidhutch
+```
+
+On Windows, use `bin/vidhutch.exe` for the server output. To build the launcher, run `pwsh -File ./launcher/build.ps1` in PowerShell 7.4+. The executable is written to `launcher/dist/VidHutchLauncher.exe`.

@@ -1,0 +1,296 @@
+.library > .toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.library .search {
+  padding-right: 6px;
+  gap: 8px;
+}
+.library .search .search-fields {
+  width: 30px;
+  min-height: 30px;
+  border-radius: 7px;
+}
+.library .search .search-fields[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: #ffb45447;
+}
+.search-fields-menu .multi {
+  min-width: 152px;
+}
+.scope-pickers,
+.scope-tools {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.scope-tools {
+  gap: inherit;
+}
+.scope-pickers {
+  position: relative;
+}
+.scope-anchor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.library .scope-picker {
+  padding-inline: 12px;
+  min-width: 0;
+  max-width: 268px;
+  flex-shrink: 1;
+}
+.scope-picker span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.library .scope-picker svg:last-child {
+  width: 14px;
+  color: var(--muted);
+}
+.scope-picker[aria-pressed='true'] {
+  border-radius: 9px 0 0 9px;
+}
+.library .scope-clear {
+  border-radius: 0 9px 9px 0;
+  color: var(--accent);
+  background: var(--tint);
+  border-color: #ffb45447;
+  border-left: none;
+  width: 34px;
+}
+.library .scope-clear svg {
+  width: 16px;
+}
+
+.popover.scope-panel {
+  width: 640px;
+  max-width: calc(100vw - 20px);
+  height: min(448px, var(--radix-popover-content-available-height, 80dvh));
+  max-height: none;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 0;
+  border-radius: 13px;
+  overflow: hidden;
+  font-size: 13px;
+}
+.scope-panel .search {
+  margin: 14px;
+  padding-right: 5px;
+  background: var(--bg);
+}
+.scope-columns {
+  display: grid;
+  grid-template-columns: 39% 1fr;
+  border-block: 1px solid var(--border);
+}
+.scope-columns section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-top: 12px;
+}
+.scope-columns section:first-child {
+  border-right: 1px solid var(--border);
+  background: #191a1d;
+}
+.scope-columns h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  margin: 0 18px 8px;
+}
+.scope-columns h3 svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.scope-scroll {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  padding-block: 3px 8px;
+}
+.scope-scroll p {
+  padding: 18px 10px;
+  text-align: center;
+}
+.scope-library,
+.scope-folder {
+  display: flex;
+  align-items: center;
+  margin-inline: 8px;
+  border-radius: 7px;
+  min-height: 38px;
+  flex: none;
+}
+.scope-folder {
+  width: calc(100% - 16px);
+  gap: 10px;
+  padding: 0 10px;
+}
+.scope-library button {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  padding-inline: 10px;
+}
+.scope-library button + button {
+  flex: 1;
+  padding-left: 0;
+  min-width: 0;
+  gap: 7px;
+}
+.scope-library button + button svg {
+  margin-left: auto;
+  color: var(--muted);
+}
+@media (min-width: 561px) {
+  .scope-library .scope-count + svg {
+    margin-left: 0;
+  }
+}
+.scope-count {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.scope-group {
+  color: var(--muted);
+  font-weight: 570;
+  font-size: 12px;
+  padding: 8px 18px 2px;
+}
+.scope-library:hover,
+.scope-folder:hover:not(:disabled) {
+  background: #303137;
+}
+.scope-library[data-active='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+.scope-columns button:focus-visible {
+  outline-offset: -2px;
+  border-radius: 7px;
+}
+.scope-columns [aria-checked]:not([aria-checked='false']) > .checkbox {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+}
+.scope-panel footer {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 12px 14px 12px 18px;
+}
+.scope-panel footer span {
+  margin-right: auto;
+  color: var(--muted);
+}
+.scope-panel footer .primary {
+  min-width: 72px;
+}
+@media (max-width: 560px) {
+  .scope-columns {
+    grid-template-columns: 43% 1fr;
+  }
+  .scope-columns h3,
+  .scope-group {
+    margin-inline: 12px;
+    padding-inline: 0;
+  }
+  .scope-library,
+  .scope-folder {
+    margin-inline: 4px;
+    min-height: 42px;
+  }
+  .scope-folder {
+    width: calc(100% - 8px);
+    padding: 0 8px;
+    gap: 7px;
+  }
+  .scope-library button {
+    min-height: 42px;
+    padding-inline: 8px;
+  }
+  .scope-library .scope-count {
+    display: none;
+  }
+  .scope-panel .search {
+    margin: 10px;
+  }
+  .scope-panel footer {
+    font-size: 12px;
+    padding: 10px 10px 10px 12px;
+    gap: 0;
+  }
+}
+@media (max-width: 360px) {
+  .scope-library button + button {
+    gap: 2px;
+    padding-right: 4px;
+    font-size: 12px;
+  }
+}
+/* In a short window, use the viewport instead of the space below the toolbar. */
+@media (max-height: 520px) {
+  .scope-anchor {
+    position: fixed;
+    inset: 4px 10px auto;
+    max-width: 640px;
+    margin: auto;
+  }
+  .scope-panel .search {
+    margin: 8px;
+  }
+  .scope-columns section {
+    padding-top: 6px;
+  }
+  .scope-panel footer {
+    padding-block: 6px;
+  }
+}
+.library .empty > a.accent {
+  font-weight: 500;
+  font-size: 13px;
+}
+.library .empty > a.accent:hover {
+  text-decoration: underline;
+}
+@media (max-width: 1150px) {
+  .library > .toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .scope-pickers {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  .library > .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scope-tools {
+    flex-wrap: wrap;
+  }
+  .scope-tools .views {
+    margin-left: auto;
+  }
+  .library .scope-picker {
+    flex: 1 1 0;
+    max-width: none;
+    gap: 5px;
+    padding-inline: 7px;
+  }
+  .scope-picker span {
+    margin-right: auto;
+  }
+}

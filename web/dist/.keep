@@ -1,0 +1,2 @@
+Keep this file so go:embed works before the first UI build.
+Use Vite for development. Build the UI before packaging the server.

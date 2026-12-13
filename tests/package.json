@@ -1,0 +1,7 @@
+{
+  "name": "vidhutch-browser-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.65.0"
+  }
+}
