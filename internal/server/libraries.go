@@ -192,7 +192,7 @@ func (s *Server) saveLibrary(r *http.Request) (any, error) {
 		s.removeCover(oldCover.String)
 	}
 	if in.Folders != nil {
-		s.finishFolderChange(thumbnails)
+		s.finishMediaChange(thumbnails)
 	}
 	return s.libraryDetail(library)
 }
@@ -245,17 +245,24 @@ type thumbnailFile struct {
 	marker bool
 }
 
-// Capture both sets of paths before the root's cascading delete. Retire
-// files only after the entire library edit has committed.
 func removeFolder(tx *sql.Tx, root int64) ([]thumbnailFile, error) {
-	rows, err := tx.Query(`WITH owned AS (
-		SELECT v.id FROM media_files f JOIN videos v ON v.media_file_id=f.id
-		WHERE f.media_root_id=?
-	)
+	paths, err := thumbnailPaths(tx, `SELECT v.id FROM media_files f JOIN videos v ON v.media_file_id=f.id
+		WHERE f.media_root_id=?`, root)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec("DELETE FROM media_roots WHERE id=?", root)
+	return paths, err
+}
+
+// Capture both sets of paths before a cascading delete. Retire files only
+// after the transaction has committed.
+func thumbnailPaths(tx *sql.Tx, videoIDs string, args ...any) ([]thumbnailFile, error) {
+	rows, err := tx.Query(`WITH owned(id) AS (`+videoIDs+`)
 	SELECT t.path,0 FROM owned v JOIN thumbnails t ON t.video_id=v.id
 	UNION ALL
 	SELECT mt.path,1 FROM owned v JOIN markers m ON m.video_id=v.id
-		JOIN marker_thumbnails mt ON mt.marker_id=m.id`, root)
+		JOIN marker_thumbnails mt ON mt.marker_id=m.id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -268,14 +275,10 @@ func removeFolder(tx *sql.Tx, root int64) ([]thumbnailFile, error) {
 		}
 		paths = append(paths, file)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	_, err = tx.Exec("DELETE FROM media_roots WHERE id=?", root)
-	return paths, err
+	return paths, rows.Err()
 }
 
-func (s *Server) finishFolderChange(thumbnails []thumbnailFile) {
+func (s *Server) finishMediaChange(thumbnails []thumbnailFile) {
 	s.queue.Revalidate()
 	s.player.Revalidate()
 	for _, file := range thumbnails {
@@ -418,7 +421,7 @@ func (s *Server) deleteLibrary(r *http.Request) (any, error) {
 	})
 	if err == nil {
 		s.removeCover(old.String)
-		s.finishFolderChange(thumbnails)
+		s.finishMediaChange(thumbnails)
 	}
 	return nil, err
 }

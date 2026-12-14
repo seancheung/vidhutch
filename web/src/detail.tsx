@@ -34,7 +34,8 @@ import { useI18n, usePrefs } from './i18n'
 import { Button, Menu, MenuAction, Input, Modal, Favorite, Actions, Loading, Problem, Switch } from './ui'
 import { VideoPlayer, type PlayerHandle } from './player'
 import { type Intent, parseTime, externalURL } from './markers'
-import { Relink } from './roots'
+import { MissingActions } from './roots'
+import { useDeleteMissing } from './libraries/DeleteMissing'
 import { LauncherHelp } from './LauncherHelp'
 import FilenameChanges from './libraries/FilenameChanges'
 import { useThumbnailSettings } from './ThumbnailFields'
@@ -382,7 +383,15 @@ function MarkerThumbnail({ src }: { src: string | null }) {
   )
 }
 
-function DetailContent({ video: v, settings }: { video: Video; settings: Settings }) {
+function DetailContent({
+  video: v,
+  settings,
+  onDelete,
+}: {
+  video: Video
+  settings: Settings
+  onDelete: () => void
+}) {
   const { t, size, date } = useI18n(),
     loc = useLocation(),
     go = useNavigate()
@@ -522,9 +531,9 @@ function DetailContent({ video: v, settings }: { video: Video; settings: Setting
         </div>
       )}
       {missing && (
-        <div className="notice warning">
+        <div className="notice warning flex-wrap">
           {t('missing')}
-          <Relink video={v} />
+          <MissingActions video={v} onDelete={onDelete} />
         </div>
       )}
       {(!v.enabled || !v.available) && (
@@ -740,11 +749,26 @@ function DetailContent({ video: v, settings }: { video: Video; settings: Setting
   )
 }
 export default function Detail() {
-  const { id } = useParams(),
-    query = useData<Video>('/videos/' + id)
+  const { id } = useParams()
+  const loc = useLocation()
+  const go = useNavigate()
+  const remove = useDeleteMissing<Video>(() => go(loc.state?.from || '/libraries', { replace: true }))
+  // Don't refetch a deleted video while the library counts are refreshing.
+  const query = useData<Video>('/videos/' + id, !remove.video)
+  const video = remove.video ?? query.data
   const settings = useData<Settings>('/settings')
-  if (query.error && !query.data) return <Problem error={query.error} retry={() => void query.refetch()} />
+  if (query.error && !video) return <Problem error={query.error} retry={() => void query.refetch()} />
   if (settings.error && !settings.data) return <Problem error={settings.error} retry={settings.refetch} />
-  if (!query.data || !settings.data) return <Loading />
-  return <DetailContent key={query.data.id} video={query.data} settings={settings.data} />
+  if (!video || !settings.data) return <Loading />
+  return (
+    <>
+      <DetailContent
+        key={video.id}
+        video={video}
+        settings={settings.data}
+        onDelete={() => remove.request(video)}
+      />
+      {remove.dialog}
+    </>
+  )
 }

@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUp, ChevronRight, Folder, Link2, TriangleAlert, FileVideo } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowUp,
+  ChevronRight,
+  Folder,
+  Link2,
+  Trash2,
+  TriangleAlert,
+  FileVideo,
+} from 'lucide-react'
+import { useDeleteMissing } from './libraries/DeleteMissing'
 import { clock, pathOf, joinPath, useData, useRoots, useWrite, type Page, type Item, type Scan } from './api'
 import { useI18n } from './i18n'
 import { Actions, Button, Input, Loading, Modal, Pager, Problem, Select } from './ui'
@@ -193,18 +203,34 @@ function BrowseFiles({
     </div>
   )
 }
-export function Relink({ video }: { video: Item }) {
-  const { t, size } = useI18n(),
+const relinkModes = ['relinkMatches', 'indexed', 'browseFiles'] as const
+
+function FileInfo({ video }: { video: Item }) {
+  const { size } = useI18n()
+  return (
+    <span className="muted block">
+      {size(video.size_bytes)} · {clock(video.duration_ms, true)}
+      {video.width && video.height ? ` · ${video.width}×${video.height}` : ''}
+    </span>
+  )
+}
+
+function Relink({ video }: { video: Item }) {
+  const { t } = useI18n(),
     [open, show] = useState(false)
   const [q, query] = useState(''),
     [page, setPage] = useState(1),
     [next, set] = useState<Item>(),
     [original, keep] = useState(video),
     [title, setTitle] = useState('old')
-  const [browse, browsing] = useState(false)
+  const [mode, setMode] = useState<(typeof relinkModes)[number]>('relinkMatches')
+  const matches = mode === 'relinkMatches'
+  const search = matches
+    ? '/videos/' + original.id + '/relink-candidates?'
+    : '/videos?available=1&q=' + encodeURIComponent(q) + '&'
   const candidates = useData<Page<Item>>(
-    '/videos?available=1&limit=8&offset=' + (page - 1) * 8 + '&q=' + encodeURIComponent(q),
-    open && !next && !browse,
+    search + 'limit=8&offset=' + (page - 1) * 8,
+    open && !next && mode !== 'browseFiles',
   )
   const edit = useWrite(() => show(false))
   const oldNew = ['old', 'new']
@@ -214,6 +240,9 @@ export function Relink({ video }: { video: Item }) {
         onClick={() => {
           keep(video)
           set(undefined)
+          setMode('relinkMatches')
+          query('')
+          setPage(1)
           setTitle('old')
           show(true)
           edit.reset()
@@ -225,40 +254,58 @@ export function Relink({ video }: { video: Item }) {
       <Modal wide title={t('relink')} open={open} onClose={() => show(false)}>
         {!next && (
           <>
-            <p>{t('findHint')}</p>
-            <div className="row my-3">
-              <Button aria-pressed={!browse} onClick={() => browsing(false)}>
-                {t('indexed')}
-              </Button>
-              <Button aria-pressed={browse} onClick={() => browsing(true)}>
-                {t('browseFiles')}
-              </Button>
+            <div className="wrap-anywhere">
+              <small className="accent">{t('old')}</small>
+              <div>{pathOf(original)}</div>
+              <FileInfo video={original} />
+            </div>
+            <div className="row my-3 flex-wrap">
+              {relinkModes.map((key) => (
+                <Button
+                  key={key}
+                  aria-pressed={mode === key}
+                  onClick={() => {
+                    setMode(key)
+                    setPage(1)
+                  }}
+                >
+                  {t(key)}
+                </Button>
+              ))}
             </div>
           </>
         )}
-        {!next && browse ? (
+        {!next && mode === 'browseFiles' ? (
           <BrowseFiles original={original} select={set} done={() => show(false)} />
         ) : !next ? (
           <>
-            <Input
-              className="mt-3"
-              placeholder={t('findFile')}
-              aria-label={t('findFile')}
-              value={q}
-              onChange={(e) => {
-                query(e.target.value)
-                setPage(1)
-              }}
-            />
-            <Problem error={candidates.error} />
+            {matches ? (
+              <p className="mb-2">
+                {t(candidates.data?.total === 0 ? 'noRelinkMatches' : 'relinkMatchesHint')}
+              </p>
+            ) : (
+              <Input
+                placeholder={t('findFile')}
+                aria-label={t('findFile')}
+                value={q}
+                onChange={(e) => {
+                  query(e.target.value)
+                  setPage(1)
+                }}
+              />
+            )}
+            <Problem error={candidates.error} retry={() => void candidates.refetch()} />
             {candidates.isLoading && <Loading />}
             {candidates.data?.items.map((item) => (
               <Button className="candidate" variant="ghost" key={item.id} onClick={() => set(item)}>
-                <span>{pathOf(item)}</span>
+                <span>
+                  <span className="block text-[var(--text)]">{pathOf(item)}</span>
+                  <FileInfo video={item} />
+                </span>
                 <ChevronRight />
               </Button>
             ))}
-            {candidates.data && !candidates.data.total && <p>{t('noneFound')}</p>}
+            {!matches && candidates.data?.total === 0 && <p>{t('noneFound')}</p>}
             <Pager page={page} total={candidates.data?.total || 0} limit={8} setPage={setPage} />
           </>
         ) : (
@@ -278,15 +325,26 @@ export function Relink({ video }: { video: Item }) {
               })
             }}
           >
+            <Button
+              className="mb-3"
+              variant="ghost"
+              disabled={edit.isPending}
+              onClick={() => {
+                set(undefined)
+                setTitle('old')
+                edit.reset()
+              }}
+            >
+              <ArrowLeft />
+              {t('chooseAnother')}
+            </Button>
             <div className="split">
               {[original, next].map((v, i) => (
                 <section key={v.id} className="panel">
                   <small className="accent">{t(oldNew[i])}</small>
                   <h3>{v.title}</h3>
                   <p>{pathOf(v)}</p>
-                  <p>
-                    {size(v.size_bytes)} · {clock(v.duration_ms)}
-                  </p>
+                  <FileInfo video={v} />
                   <p>{v.tags.join(' · ')}</p>
                   {v.markers.map((m) => (
                     <p key={m.id}>
@@ -322,8 +380,21 @@ export function Relink({ video }: { video: Item }) {
     </>
   )
 }
+export function MissingActions({ video, onDelete }: { video: Item; onDelete: () => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="row flex-wrap">
+      <Relink video={video} />
+      <Button onClick={onDelete}>
+        <Trash2 className="warning" />
+        <span className="warning">{t('delete')}</span>
+      </Button>
+    </div>
+  )
+}
 export function MissingFiles() {
   const { t } = useI18n()
+  const remove = useDeleteMissing()
   const [page, setPage] = useState(1)
   const missing = useData<Page<Item>>('/videos?status=missing&offset=' + (page - 1) * 60)
   useEffect(() => {
@@ -338,17 +409,18 @@ export function MissingFiles() {
             {t('missingList')} · {missing.data.total}
           </h2>
           {missing.data.items.map((item) => (
-            <div className="setting" key={item.id}>
-              <Link to={'/videos/' + item.id}>
+            <div className="setting flex-wrap" key={item.id}>
+              <Link className="flex-[1_1_16rem] min-w-0" to={'/videos/' + item.id}>
                 {item.title}
                 <p>{pathOf(item)}</p>
               </Link>
-              <Relink video={item} />
+              <MissingActions video={item} onDelete={() => remove.request(item)} />
             </div>
           ))}
           <Pager page={page} total={missing.data.total} setPage={setPage} />
         </section>
       )}
+      {remove.dialog}
     </section>
   )
 }

@@ -212,9 +212,13 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	if len(scope) > 0 {
 		from += " AND (" + strings.Join(scope, " OR ") + ")"
 	}
+	return s.videoPage(r, from, fmt.Sprintf("%s %s NULLS LAST,v.id", sort, order), args, q.Get("available") == "1", 0)
+}
+
+func (s *Server) videoPage(r *http.Request, from, order string, args []any, availableOnly bool, library int64) (any, error) {
 	available := map[int64]bool{}
-	if q.Get("available") == "1" {
-		folders, err := list(s.db, "SELECT id,path FROM media_roots WHERE enabled=1")
+	if availableOnly {
+		folders, err := list(s.db, "SELECT id,path FROM media_roots WHERE enabled=1 AND (?=0 OR library_id=?)", library, library)
 		if err != nil {
 			return nil, err
 		}
@@ -232,7 +236,7 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	if len(args) > 32000 {
 		return nil, invalid
 	}
-	result, err := s.page(r, fields, from, fmt.Sprintf("%s %s NULLS LAST,v.id", sort, order), args...)
+	result, err := s.page(r, fields, from, order, args...)
 	if err != nil {
 		return nil, err
 	}

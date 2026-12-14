@@ -173,6 +173,29 @@ func (s *Server) marker(r *http.Request) (any, error) {
 	return object{"id": mid}, err
 }
 
+func (s *Server) relinkCandidates(r *http.Request) (any, error) {
+	var library int64
+	err := s.db.QueryRowContext(r.Context(), "SELECT r.library_id"+videoFrom+" WHERE v.id=? AND f.status='missing'", id(r)).Scan(&library)
+	if err != nil {
+		return nil, err
+	}
+	// A rename keeps the byte count and duration. Modification time and
+	// directory help rank copies, but neither is required after a move.
+	const from = videoFrom + `
+ JOIN videos original ON original.id=?
+ JOIN media_files src ON src.id=original.media_file_id
+ JOIN media_roots src_root ON src_root.id=src.media_root_id
+ WHERE src.status='missing' AND src_root.library_id=r.library_id
+ AND src.size_bytes>0 AND f.size_bytes=src.size_bytes AND f.duration_ms=src.duration_ms
+ AND (src.width IS NULL OR f.width IS NULL OR (f.width=src.width AND f.height=src.height))`
+	const order = `(f.modified_at=src.modified_at) DESC,
+ (f.media_root_id=src.media_root_id AND
+  substr(f.relative_path,1,length(f.relative_path)-length(f.filename))=
+  substr(src.relative_path,1,length(src.relative_path)-length(src.filename))) DESC,
+ (f.media_root_id=src.media_root_id) DESC, v.created_at DESC, v.id DESC`
+	return s.videoPage(r, from, order, []any{id(r)}, true, library)
+}
+
 // Relinking requires a fresh comparison of both records. A manual scan
 // supplies candidate IDs without allowing arbitrary paths over HTTP.
 func (s *Server) relink(r *http.Request) (any, error) {

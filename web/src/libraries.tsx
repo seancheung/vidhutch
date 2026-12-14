@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Ellipsis,
+  FileX2,
   Folder,
   Images,
   ImageMinus,
@@ -28,6 +29,7 @@ import { scanBody } from './filters'
 import { MissingFiles } from './roots'
 import { Actions, Button, Loading, Menu, MenuAction, Modal, Problem, Switch } from './ui'
 import { Cover } from './libraries/Cover'
+import { DeleteMissing } from './libraries/DeleteMissing'
 import Editor, { type Detail } from './libraries/Editor'
 import './libraries/libraries.css'
 
@@ -36,6 +38,7 @@ type DialogState =
   | { mode: 'add' }
   | { mode: 'edit'; id: number }
   | { mode: 'clearThumbnails'; library: Library }
+  | { mode: 'clearMissing'; library: Library; count: number }
   | { mode: Extraction; library: Library }
   | { mode: 'delete'; detail: Detail }
 
@@ -101,6 +104,7 @@ function LibraryCard({
 }) {
   const { t } = useI18n()
   const jobs = useLibraryJobs(folders, library)
+  const missing = folders.reduce((sum, folder) => sum + folder.missing, 0)
   const awaiting = folders.some((folder) => folder.scan?.status === 'awaiting_confirmation')
   const unavailable = folders.some((folder) => !folder.available)
   const running = folders.some((folder) => ['queued', 'running'].includes(folder.scan?.status ?? ''))
@@ -167,6 +171,13 @@ function LibraryCard({
         >
           <Tags />
           {t('extractTags')}
+        </MenuAction>
+        <MenuAction
+          disabled={!missing || folders.length !== library.folder_count}
+          onSelect={() => open({ mode: 'clearMissing', library, count: missing })}
+        >
+          <FileX2 />
+          {t('lib.clearMissing')}
         </MenuAction>
         <MenuAction
           disabled={folders.length !== library.folder_count}
@@ -406,6 +417,8 @@ export default function Libraries() {
       >
         {dialog.mode === 'delete' ? (
           <DeleteLibrary detail={dialog.detail} close={close} />
+        ) : dialog.mode === 'clearMissing' ? (
+          <DeleteMissing target={dialog} close={close} />
         ) : dialog.mode === 'clearThumbnails' ? (
           <ClearThumbnails library={dialog.library} close={close} />
         ) : dialog.mode === 'extractTitles' || dialog.mode === 'extractTags' ? (
