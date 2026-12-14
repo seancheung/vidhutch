@@ -53,6 +53,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@v4
       - name: Build Debian image
         uses: docker/build-push-action@v7
         with:
@@ -61,6 +62,8 @@ jobs:
           push: ${{ steps.login.outcome == 'success' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=debian
+          cache-to: type=gha,scope=debian,mode=max
       - uses: docker/metadata-action@v6
         id: alpine
         with:
@@ -76,6 +79,8 @@ jobs:
           push: ${{ steps.login.outcome == 'success' }}
           tags: ${{ steps.alpine.outputs.tags }}
           labels: ${{ steps.alpine.outputs.labels }}
+          cache-from: type=gha,scope=alpine
+          cache-to: type=gha,scope=alpine,mode=max
 
   launcher:
     if: github.event.deleted != true
