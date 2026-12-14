@@ -25,9 +25,11 @@ export function matchLanguage(preferences: readonly string[]): Locale {
   }
   return 'en'
 }
+export type CardSize = 'smaller' | 'small' | 'medium' | 'large' | 'larger'
 interface Pref {
   locale: Locale
   view: string
+  cardSize: CardSize
   player: string
   update: (v: Partial<Omit<Pref, 'update'>>) => void
 }
@@ -36,6 +38,7 @@ export const usePrefs = create<Pref>()(
     (set) => ({
       locale: matchLanguage(globalThis.navigator?.languages || []),
       view: 'grid',
+      cardSize: 'medium',
       player: 'mpv',
       update: (v) => set(v),
     }),

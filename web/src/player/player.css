@@ -5,7 +5,7 @@
   isolation: isolate;
   container-type: inline-size;
   aspect-ratio: 16/9;
-  border-radius: 12px;
+  border-radius: 4px;
   background: #060709;
   color: #fff;
   font-variant-numeric: tabular-nums;
@@ -29,6 +29,9 @@
 }
 .vh-player video {
   object-fit: contain;
+}
+.vh-player video[data-poster='true'] {
+  object-fit: cover;
 }
 .vh-player :is(.vh-icon, .vh-tick, .vh-screen) {
   border: none;

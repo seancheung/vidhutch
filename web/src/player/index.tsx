@@ -378,6 +378,7 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
   const element = useRef<HTMLVideoElement>(null)
   const player = useRef<Controller | null>(null)
   const [state, setState] = useState<PlayerState>({ ...initial, resolution: defaultResolution })
+  const [hasFrame, setHasFrame] = useState(false)
   const [full, setFull] = useState(false)
   const [fullscreenError, setFullscreenError] = useState(false)
   const [idle, setIdle] = useState(false)
@@ -532,6 +533,9 @@ export const VideoPlayer = forwardRef<PlayerHandle, Props>(function VideoPlayer(
           preload="none"
           aria-label={video.title}
           poster={video.thumbnail_url ?? undefined}
+          data-poster={!!video.thumbnail_url && !hasFrame}
+          onLoadedData={() => setHasFrame(true)}
+          onEmptied={() => setHasFrame(false)}
         />
         <Button
           variant="bare"

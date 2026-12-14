@@ -1,12 +1,13 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useSearchParams, useLocation } from 'react-router-dom'
 import {
-  ArrowDown,
-  ArrowUp,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
   CirclePlay,
   Heart,
   LayoutGrid,
   List,
+  Scaling,
   Search,
   SlidersHorizontal,
   Video as VideoIcon,
@@ -17,7 +18,7 @@ import {
   ZoomIn,
 } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { usePrefs, useI18n } from './i18n'
+import { type CardSize, usePrefs, useI18n } from './i18n'
 import { type Item, type Page, clock, pathOf, useData, useSummary, useLibraries, useRoots } from './api'
 import { Button, Input, Select, Menu, MenuCheckbox, Loading, Pager, Problem } from './ui'
 import { ScopePicker } from './filters/ScopePicker'
@@ -37,11 +38,34 @@ import {
 import artwork from './archive.svg'
 import './filters.css'
 
+const cardSizes: Record<CardSize, { columnOffset: number; maxWidth?: number }> = {
+  smaller: { columnOffset: 2 },
+  small: { columnOffset: 1 },
+  medium: { columnOffset: 0 },
+  large: { columnOffset: -1, maxWidth: 512 },
+  larger: { columnOffset: -2, maxWidth: 640 },
+}
+
+function useNarrowToolbar() {
+  const [narrow, setNarrow] = useState(false)
+  useLayoutEffect(() => {
+    const media = window.matchMedia('(max-width: 760px)')
+    const update = () => setNarrow(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  return narrow
+}
+
 export default function Home() {
   const { t, locale } = useI18n()
   const [params, setParams] = useSearchParams()
   const pref = usePrefs()
   const view = params.get('view') || pref.view
+  const narrow = useNarrowToolbar()
+  const canSizeCards = view === 'grid' && !narrow
+  const cardSize = canSizeCards && Object.hasOwn(cardSizes, pref.cardSize) ? pref.cardSize : 'medium'
   const query = params.get('q') || '',
     favorite = params.get('favorite') === '1',
     available = params.get('available') === '1',
@@ -214,9 +238,19 @@ export default function Home() {
               aria-label={t(order)}
               onClick={() => change('order', order === 'desc' ? 'asc' : 'desc')}
             >
-              {order === 'desc' ? <ArrowDown /> : <ArrowUp />}
+              {order === 'desc' ? <ArrowDownWideNarrow /> : <ArrowUpNarrowWide />}
             </Button>
           </div>
+          {canSizeCards && (
+            <Select
+              className="card-size"
+              label={t('cardSize')}
+              icon={Scaling}
+              value={cardSize}
+              items={Object.keys(cardSizes).map((value) => ({ value, label: t('cardSize.' + value) }))}
+              onChange={(value) => pref.update({ cardSize: value as CardSize })}
+            />
+          )}
           <div className="segment views">
             {(['grid', 'list'] as const).map((mode) => (
               <Button
@@ -258,6 +292,7 @@ export default function Home() {
           <BrowserRows
             key={scope}
             view={view}
+            cardSize={cardSize}
             items={results.items}
             markerQuery={fields.includes('markers') ? query.trim().toLowerCase() : ''}
           />
@@ -286,7 +321,17 @@ export default function Home() {
 }
 type Anchor = { id: number; index: number; offset: number }
 const positions = new Map<string, Anchor>()
-function BrowserRows({ items, view, markerQuery }: { items: Item[]; view: string; markerQuery: string }) {
+function BrowserRows({
+  items,
+  view,
+  cardSize,
+  markerQuery,
+}: {
+  items: Item[]
+  view: string
+  cardSize: CardSize
+  markerQuery: string
+}) {
   const { t, size } = useI18n()
   const scroll = useRef<HTMLDivElement>(null)
   const loc = useLocation()
@@ -296,8 +341,12 @@ function BrowserRows({ items, view, markerQuery }: { items: Item[]; view: string
   const [width, setWidth] = useState(0)
   const preview = useThumbnailPreview()
   const list = view === 'list'
-  const cols = list ? 1 : Math.max(1, Math.floor((width + 18) / 262))
-  const height = list ? 94 : Math.ceil((((width - 18 * (cols - 1)) / cols) * 9) / 16) + 86
+  const mediumCols = Math.floor((width + 18) / 262)
+  const cols = list ? 1 : Math.max(1, mediumCols + cardSizes[cardSize].columnOffset)
+  // Keep the two largest sizes distinct even when both fit only one column.
+  const maxWidth = cols === 1 ? cardSizes[cardSize].maxWidth : undefined
+  const cardWidth = maxWidth ? Math.min(width, maxWidth) : (width - 18 * (cols - 1)) / cols
+  const height = list ? 94 : Math.ceil((cardWidth * 9) / 16) + 86
   const rows = useVirtualizer({
     count: Math.ceil(items.length / cols),
     getScrollElement: () => scroll.current,
@@ -337,7 +386,7 @@ function BrowserRows({ items, view, markerQuery }: { items: Item[]; view: string
   }, [width, height, loc.key, cols, view, items])
   return (
     <div className="results" ref={scroll}>
-      <div className="relative" style={{ height: rows.getTotalSize() }}>
+      <div className="relative mx-auto" style={{ height: rows.getTotalSize(), maxWidth }}>
         {rows.getVirtualItems().map((row) => (
           <div
             className="video-row"

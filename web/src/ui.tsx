@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactNode, useId, useRef, forwardRef } from 'react'
 import { Dialog as D, Select as S, DropdownMenu as M, Switch as W } from 'radix-ui'
 import {
+  type LucideIcon,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -27,6 +28,7 @@ export const Button = forwardRef<
 type Option = { value: string; label: string }
 export function Select({
   label,
+  icon: Icon,
   value,
   items,
   onChange,
@@ -34,6 +36,7 @@ export function Select({
   className = '',
 }: {
   label: string
+  icon?: LucideIcon
   value: string
   items: Option[]
   onChange: (v: string) => void
@@ -43,6 +46,7 @@ export function Select({
   return (
     <S.Root value={value} onValueChange={onChange} disabled={disabled}>
       <S.Trigger aria-label={label} title={label} className={'btn field select ' + className}>
+        {Icon && <Icon aria-hidden="true" />}
         <S.Value />
         <S.Icon>
           <ChevronDown size={15} />

@@ -816,7 +816,7 @@ async function run() {
   const sort = role('combobox', en.sort)
   const checkSort = async (key, order, lang = en) => {
     await role('combobox', lang.sort).getByText(lang[key], { exact: true }).waitFor()
-    const arrow = order === 'desc' ? '.lucide-arrow-down' : '.lucide-arrow-up'
+    const arrow = order === 'desc' ? '.lucide-arrow-down-wide-narrow' : '.lucide-arrow-up-narrow-wide'
     await role('button', lang[order]).locator(arrow).waitFor()
     const { items } = await api('/videos?sort=' + key + '&order=' + order)
     await page.waitForFunction(
@@ -829,6 +829,54 @@ async function run() {
   }
   let order = 'desc'
   await checkSort('added', order)
+  const cardSize = role('combobox', en.cardSize)
+  assert.equal(await sort.locator(':scope > svg:first-child').count(), 0)
+  await cardSize.locator(':scope > svg.lucide-scaling:first-child').waitFor()
+  const chooseSize = async (size) => {
+    await cardSize.click()
+    await role('option', en['cardSize.' + size]).click()
+    await cardSize.getByText(en['cardSize.' + size], { exact: true }).waitFor()
+  }
+  const checkColumns = (count) =>
+    page.waitForFunction((n) => document.querySelector('.video-row')?.childElementCount === n, count)
+  await cardSize.getByText(en['cardSize.medium']).waitFor()
+  await checkColumns(4)
+  for (const [size, columns] of [
+    ['larger', 2],
+    ['large', 3],
+    ['medium', 4],
+    ['small', 5],
+    ['smaller', 6],
+  ]) {
+    await chooseSize(size)
+    await checkColumns(columns)
+  }
+  await click(en.list)
+  await cardSize.waitFor({ state: 'hidden' })
+  await checkColumns(1)
+  await click(en.grid)
+  await page.reload()
+  await cardSize.getByText(en['cardSize.smaller']).waitFor()
+  await checkColumns(6)
+  await page.setViewportSize({ width: 750, height: 830 })
+  await cardSize.waitFor({ state: 'hidden' })
+  await checkColumns(2)
+  await page.setViewportSize({ width: 800, height: 830 })
+  await cardSize.getByText(en['cardSize.smaller']).waitFor()
+  await checkColumns(4)
+  await chooseSize('large')
+  await checkColumns(1)
+  const cardWidth = () =>
+    page
+      .locator('.video-item')
+      .first()
+      .evaluate((el) => el.clientWidth)
+  const largeWidth = await cardWidth()
+  await chooseSize('larger')
+  assert.ok((await cardWidth()) > largeWidth)
+  await page.setViewportSize({ width: 1366, height: 830 })
+  await chooseSize('medium')
+  await checkColumns(4)
   const checkCardTitle = async () => {
     const title = page.locator('.video-item .caption h3').first()
     await title.hover()
@@ -1043,6 +1091,7 @@ async function run() {
   const previewThumbnail = async (lang) => {
     const url = page.url()
     const card = page.locator('.video-item:has(.poster img)').first()
+    assert.equal(await card.locator('.poster img').evaluate((el) => getComputedStyle(el).objectFit), 'cover')
     const button = role('button', lang.previewThumbnail, card)
     await page.mouse.move(0, 0)
     const trigger = await button.elementHandle()
@@ -1160,6 +1209,8 @@ async function run() {
   await item.click()
   await page.waitForURL('**/videos/*')
   await img('detail')
+  const playerFit = () => page.locator('video').evaluate((el) => getComputedStyle(el).objectFit)
+  assert.equal(await playerFit(), 'cover')
   const original = await api(new URL(page.url()).pathname)
   const dialog = page.getByRole('dialog')
   for (const label of [en.more, en.openExternal]) {
@@ -1258,6 +1309,13 @@ async function run() {
   await waitForTasks()
   const markerImage = page.locator('.jump .marker-thumbnail img')
   await markerImage.evaluate((el) => el.decode())
+  assert.deepEqual(
+    await markerImage.evaluate((el) => [
+      getComputedStyle(el).objectFit,
+      getComputedStyle(el.parentElement).borderRadius,
+    ]),
+    ['cover', '4px'],
+  )
   const markerURL = await markerImage.evaluate((el) => el.currentSrc)
   assert.equal((await fetch(markerURL)).headers.get('content-type'), 'image/jpeg')
   const longEdge = await markerImage.evaluate((el) => Math.max(el.naturalWidth, el.naturalHeight))
@@ -1331,6 +1389,7 @@ async function run() {
     { timeout: 20000 },
   )
   const session = (await api('/playback/sessions'))[0]
+  assert.equal(await playerFit(), 'contain')
   assert.equal(session.mode, process.env.TEST_HLS ? 'remux' : 'direct')
   const sid = session.id
   await click(en['player.capture'])

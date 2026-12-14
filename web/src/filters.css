@@ -1,6 +1,6 @@
 .library > .toolbar {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, max-content) minmax(200px, 1fr) max-content;
 }
 .library .search {
   padding-right: 6px;
@@ -27,6 +27,12 @@
 }
 .scope-tools {
   gap: inherit;
+}
+.scope-tools .card-size {
+  min-width: 128px;
+}
+.scope-tools .card-size:lang(zh) {
+  min-width: 104px;
 }
 .scope-pickers {
   position: relative;
@@ -266,12 +272,26 @@
 .library .empty > a.accent:hover {
   text-decoration: underline;
 }
-@media (max-width: 1150px) {
+@media (max-width: 1200px) {
   .library > .toolbar {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .scope-pickers {
     grid-column: 1 / -1;
+  }
+}
+@media (760px < width <= 900px) {
+  .library > .toolbar:has(.card-size) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .toolbar:has(.card-size) .scope-pickers {
+    grid-column: auto;
+  }
+  .scope-tools:has(.card-size) {
+    grid-column: 1 / -1;
+  }
+  .scope-tools .card-size {
+    margin-left: auto;
   }
 }
 @media (max-width: 760px) {
@@ -292,5 +312,17 @@
   }
   .scope-picker span {
     margin-right: auto;
+  }
+}
+@media (max-width: 390px) {
+  .scope-tools {
+    gap: 4px;
+  }
+  .scope-tools .icon {
+    width: 33px;
+  }
+  .scope-tools .select {
+    gap: 4px;
+    padding-inline: 6px;
   }
 }
