@@ -339,7 +339,7 @@ function Relink({ video }: { video: Item }) {
               <ArrowLeft />
               {t('chooseAnother')}
             </Button>
-            <div className="split">
+            <div className={original.title === next.title ? 'split mb-4' : 'split'}>
               {[original, next].map((v, i) => (
                 <section key={v.id} className="panel">
                   <small className="accent">{t(oldNew[i])}</small>
