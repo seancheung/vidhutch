@@ -6,6 +6,61 @@ import (
 	"testing"
 )
 
+func TestRelinkThumbnail(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode, original, target, want string
+		jobs                               int
+	}{
+		{"prefer original", "auto", "old", "new", "old", 0},
+		{"use target", "auto", "", "new", "new", 0},
+		{"missing image", "auto", "missing", "new", "new", 0},
+		{"generate", "auto", "", "", "", 1},
+		{"manual", "manual", "", "", "", 0},
+		{"disabled", "disabled", "", "", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := seededLibrary(t)
+			for i, data := range []string{tc.original, tc.target} {
+				if data == "" {
+					continue
+				}
+				if err := a.app.queue.UploadThumbnail(int64(i+1), []byte(data), "jpeg", 1, 1); err != nil {
+					t.Fatal(err)
+				}
+				if data == "missing" {
+					var path string
+					if err := a.app.db.QueryRow("SELECT path FROM thumbnails WHERE video_id=1").Scan(&path); err != nil {
+						t.Fatal(err)
+					}
+					a.app.queue.RemoveThumbnail(path)
+				}
+			}
+			a.execSQL("UPDATE media_libraries SET thumbnail_mode=? WHERE id=2", tc.mode)
+			a.execSQL("UPDATE media_files SET status='missing' WHERE id=1")
+			old, next := a.get("videos/1"), a.get("videos/2")
+			merged := a.call("POST", "videos/1/relink", object{
+				"target": 2, "title": "new", "revision": old["updated_at"], "targetRevision": next["updated_at"],
+				"version": old["source_version"], "targetVersion": next["source_version"],
+			})
+			wantFiles := 0
+			if tc.want != "" {
+				wantFiles = 1
+				if got := a.request("GET", "videos/1/thumbnail", nil, 200).Body.String(); got != tc.want {
+					t.Fatalf("thumbnail %q, want %q", got, tc.want)
+				}
+			} else if merged["thumbnail_url"] != nil {
+				t.Fatal(merged)
+			}
+			if jobs := a.get("jobs?type=thumbnail&status=queued"); jobs["total"] != float64(tc.jobs) {
+				t.Fatal(jobs)
+			}
+			if files, err := os.ReadDir(a.app.thumbs); err != nil || len(files) != wantFiles {
+				t.Fatal(files, err)
+			}
+		})
+	}
+}
+
 func TestRelinkCandidates(t *testing.T) {
 	a := seededLibrary(t)
 	const endpoint = "videos/1/relink-candidates"

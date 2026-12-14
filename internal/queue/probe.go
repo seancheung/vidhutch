@@ -176,12 +176,14 @@ func (q *Queue) probe(ctx context.Context, j job) error {
 		}
 		// A scan can attach to a probe even after the worker claimed it.
 		var run int64
-		if err := tx.QueryRow("SELECT coalesce(scan_run_id,0) FROM jobs WHERE id=?", j.id).Scan(&run); err != nil {
+		var relink bool
+		if err := tx.QueryRow(`SELECT coalesce(scan_run_id,0),coalesce(json_extract(payload,'$.relink'),0)
+			FROM jobs WHERE id=?`, j.id).Scan(&run, &relink); err != nil {
 			return err
 		}
-		if run == 0 {
+		if run == 0 && !relink {
 			return nil
 		}
-		return q.enqueueScanThumbnail(tx, run, j.file)
+		return q.EnqueueAutoThumbnail(tx, run, j.file)
 	})
 }

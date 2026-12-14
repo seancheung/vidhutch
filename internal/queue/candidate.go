@@ -301,14 +301,14 @@ func (q *Queue) Bind(ctx context.Context, video int64, b Binding) error {
             WHERE media_root_id=? AND status='running') WHERE id=?`, b.Root, file); err != nil {
 			return err
 		}
-		err = tx.QueryRow("DELETE FROM thumbnails WHERE video_id=? RETURNING path", video).Scan(&previous)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		previous, err = q.RelinkThumbnail(tx, video, 0)
+		if err != nil {
 			return err
 		}
 		if _, err = tx.Exec("UPDATE videos SET media_file_id=?,updated_at=max(updated_at+1,?) WHERE id=?", file, now(), video); err != nil {
 			return err
 		}
-		if _, err = enqueueProbe(tx, file, 0); err != nil {
+		if _, err = enqueueRelinkProbe(tx, file); err != nil {
 			return err
 		}
 		if err = s.verify(); err != nil {

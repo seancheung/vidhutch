@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Activity,
+  BrushCleaning,
   ChevronRight,
   CircleStop,
   Film,
@@ -13,7 +14,6 @@ import {
   ScanLine,
   Tags,
   TextCursorInput,
-  Trash2,
   Video,
 } from 'lucide-react'
 import { useI18n } from './i18n'
@@ -95,7 +95,7 @@ function BulkJobAction({ operation }: { operation: 'cancelAllJobs' | 'clearJobs'
           setOpen(true)
         }}
       >
-        {cancelQueued ? <CircleStop /> : <Trash2 />}
+        {cancelQueued ? <CircleStop /> : <BrushCleaning />}
         {t(operation)}
       </Button>
       <Modal open={open} title={t(operation)} onClose={close}>

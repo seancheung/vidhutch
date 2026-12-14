@@ -119,17 +119,40 @@ func (q *Queue) hasThumbnail(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
-// Ready files enter here during discovery, new and changed files after a
-// successful probe. Both paths share the scan's settings and its task group.
-func (q *Queue) enqueueScanThumbnail(tx *sql.Tx, run, file int64) error {
+// RelinkThumbnail runs before the duplicate video is deleted. The caller
+// removes the unused image from disk only after the transaction commits.
+// A zero target means the new file hasn't been indexed yet.
+func (q *Queue) RelinkThumbnail(tx *sql.Tx, video, target int64) (string, error) {
+	var original, replacement string
+	err := tx.QueryRow(`SELECT coalesce((SELECT path FROM thumbnails WHERE video_id=?),''),
+		coalesce((SELECT path FROM thumbnails WHERE video_id=?),'')`, video, target).Scan(&original, &replacement)
+	if err != nil || q.hasThumbnail(original) {
+		return replacement, err
+	}
+	if original != "" {
+		if _, err := tx.Exec("DELETE FROM thumbnails WHERE video_id=?", video); err != nil {
+			return "", err
+		}
+	}
+	if q.hasThumbnail(replacement) {
+		_, err = tx.Exec("UPDATE thumbnails SET video_id=? WHERE video_id=?", video, target)
+	}
+	return original, err
+}
+
+// Scans use their settings snapshot. A standalone relink (run zero) uses
+// the destination library's current automatic generation settings.
+func (q *Queue) EnqueueAutoThumbnail(tx *sql.Tx, run, file int64) error {
 	var raw, version, path string
 	p := thumbnailJob{MissingOnly: true}
-	err := tx.QueryRow(`SELECT s.thumbnail_settings,f.source_version,v.id,coalesce(t.path,'')
-		FROM scan_runs s JOIN media_files f ON f.media_root_id=s.media_root_id
+	err := tx.QueryRow(`SELECT CASE WHEN ?1=0 THEN l.thumbnail_settings ELSE s.thumbnail_settings END,
+		f.source_version,v.id,coalesce(t.path,'')
+		FROM media_files f LEFT JOIN scan_runs s ON s.id=?1 AND f.media_root_id=s.media_root_id
 		JOIN media_roots r ON r.id=f.media_root_id JOIN media_libraries l ON l.id=r.library_id
 		JOIN videos v ON v.media_file_id=f.id LEFT JOIN thumbnails t ON t.video_id=v.id
-		WHERE s.id=? AND f.id=? AND s.thumbnail_settings IS NOT NULL AND l.thumbnail_mode!='disabled'
-			AND s.status IN ('running','completed') AND f.status='ready'`, run, file).
+		WHERE f.id=?2 AND f.status='ready' AND l.thumbnail_mode!='disabled'
+			AND ((?1=0 AND l.thumbnail_mode='auto') OR
+				(s.thumbnail_settings IS NOT NULL AND s.status IN ('running','completed')))`, run, file).
 		Scan(&raw, &version, &p.Video, &path)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

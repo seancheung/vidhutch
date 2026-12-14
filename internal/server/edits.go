@@ -224,9 +224,8 @@ func (s *Server) relink(r *http.Request) (any, error) {
 		if in.Title == "new" {
 			keep = next
 		}
-		// Keep the image belonging to the new source, if it has one.
-		err = tx.QueryRow("DELETE FROM thumbnails WHERE video_id=? RETURNING path", vid).Scan(&previous)
-		if err != nil && err != sql.ErrNoRows {
+		previous, err = s.queue.RelinkThumbnail(tx, vid, in.Target)
+		if err != nil {
 			return err
 		}
 		for _, op := range []struct {
@@ -235,7 +234,6 @@ func (s *Server) relink(r *http.Request) (any, error) {
 		}{
 			{"INSERT OR IGNORE INTO video_tags SELECT ?,tag_id FROM video_tags WHERE video_id=?", []any{vid, in.Target}},
 			{"UPDATE markers SET video_id=? WHERE video_id=?", []any{vid, in.Target}},
-			{"UPDATE thumbnails SET video_id=? WHERE video_id=?", []any{vid, in.Target}},
 			{"UPDATE jobs SET status='cancelled',finished_at=?,error_message='source_changed' WHERE media_file_id=? AND type IN ('thumbnail','marker_thumbnail') AND status IN ('queued','running')", []any{time.Now().UnixMilli(), next["media_file_id"]}},
 			{"DELETE FROM videos WHERE id=?", []any{in.Target}},
 			{"UPDATE videos SET title=?,title_edited=?,is_favorite=is_favorite OR ?,media_file_id=? WHERE id=?", []any{keep["title"], keep["title_edited"], next["is_favorite"], next["media_file_id"], vid}},
@@ -244,11 +242,15 @@ func (s *Server) relink(r *http.Request) (any, error) {
 				return err
 			}
 		}
+		if err := s.queue.EnqueueAutoThumbnail(tx, 0, next["media_file_id"].(int64)); err != nil {
+			return err
+		}
 		return touch(tx, vid)
 	})
 	if err != nil {
 		return nil, err
 	}
 	s.queue.RemoveThumbnail(previous)
+	s.queue.Revalidate()
 	return s.detail(r)
 }

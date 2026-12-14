@@ -254,7 +254,7 @@ func (q *Queue) discover(tx *sql.Tx, scope scanScope, run, root int64, d discove
 			}
 			switch status {
 			case "ready":
-				err = q.enqueueScanThumbnail(tx, run, file)
+				err = q.EnqueueAutoThumbnail(tx, run, file)
 			case "pending":
 				// A previous scan or a manual probe may still be analyzing this file.
 				// Reuse it and let its successful commit trigger the thumbnail.

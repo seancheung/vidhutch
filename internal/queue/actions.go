@@ -159,7 +159,12 @@ func (q *Queue) Retry(id int64) (int64, error) {
 			if _, err = tx.Exec("UPDATE media_files SET status='pending' WHERE id=?", j.file); err != nil {
 				return err
 			}
-			next, err = enqueueProbe(tx, j.file, 0)
+			var options struct{ Relink bool }
+			if json.Unmarshal([]byte(j.payload), &options) == nil && options.Relink {
+				next, err = enqueueRelinkProbe(tx, j.file)
+			} else {
+				next, err = enqueueProbe(tx, j.file, 0)
+			}
 		} else {
 			var p thumbnailJob
 			if json.Unmarshal([]byte(j.payload), &p) != nil || p.Video != video || status != "ready" || !p.validFor(j.kind) {
@@ -255,6 +260,14 @@ func resetSource(tx *sql.Tx, file, size, modified int64, created *int64) error {
 		source_version=lower(hex(randomblob(16))),duration_ms=NULL,width=NULL,height=NULL,
 		container_format=NULL,bitrate=NULL,probed_at=NULL WHERE id=?`, size, modified, created, file)
 	return err
+}
+
+func enqueueRelinkProbe(tx *sql.Tx, file int64) (int64, error) {
+	id, err := enqueueProbe(tx, file, 0)
+	if err == nil {
+		_, err = tx.Exec(`UPDATE jobs SET payload=json_set(payload,'$.relink',json('true')) WHERE id=?`, id)
+	}
+	return id, err
 }
 
 func enqueueProbe(tx *sql.Tx, file, run int64) (int64, error) {

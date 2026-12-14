@@ -107,12 +107,25 @@ func TestIndexedPreviewDoesNotBypassMerge(t *testing.T) {
 }
 
 func TestUnindexedPreviewAndBind(t *testing.T) {
+	t.Run("manual", func(t *testing.T) { testUnindexedBind(t, "manual", false) })
+	t.Run("generate", func(t *testing.T) { testUnindexedBind(t, "auto", false) })
+	t.Run("preserve", func(t *testing.T) { testUnindexedBind(t, "auto", true) })
+}
+
+func testUnindexedBind(t *testing.T, mode string, preserve bool) {
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip("media tools unavailable")
 		}
 	}
 	a := seededLibrary(t)
+	a.execSQL(`UPDATE media_libraries SET thumbnail_mode=?,thumbnail_settings=json_set(thumbnail_settings,
+		'$.rows',1,'$.cols',1,'$.start_offset',0,'$.end_offset',0) WHERE id=4`, mode)
+	if preserve {
+		if err := a.app.queue.UploadThumbnail(1, []byte("original"), "jpeg", 1, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a.execSQL("UPDATE media_files SET status='missing' WHERE id=1")
 	old := a.call("PATCH", "videos/1", object{"title": "Preserved", "tags": []string{"Home", "Travel"}})
 	const relative = "new folder/day #1%.mp4"
@@ -185,8 +198,13 @@ func TestUnindexedPreviewAndBind(t *testing.T) {
 	a.request("POST", "videos/1/bind", data, 409)
 	a.call("PATCH", "settings", object{"queue.paused": false})
 	a.waitForJobs()
-	if got := a.get("videos/1"); got["duration_ms"] != float64(2000) || got["thumbnail_url"] != nil || got["status"] != "ready" {
+	if got := a.get("videos/1"); got["duration_ms"] != float64(2000) || (got["thumbnail_url"] != nil) != (preserve || mode == "auto") || got["status"] != "ready" {
 		t.Fatal(got)
+	}
+	if preserve {
+		if got := a.request("GET", "videos/1/thumbnail", nil, 200).Body.String(); got != "original" {
+			t.Fatal("original thumbnail replaced")
+		}
 	}
 	if got := a.get("scan-runs"); got["total"] != float64(0) {
 		t.Fatal(got)

@@ -355,15 +355,17 @@ function Relink({ video }: { video: Item }) {
                 </section>
               ))}
             </div>
-            <div className="setting">
-              {t('keepTitle')}
-              <Select
-                label={t('keepTitle')}
-                items={oldNew.map((value) => ({ value, label: t(value) }))}
-                value={title}
-                onChange={setTitle}
-              />
-            </div>
+            {original.title !== next.title && (
+              <div className="setting">
+                {t('keepTitle')}
+                <Select
+                  label={t('keepTitle')}
+                  items={oldNew.map((value) => ({ value, label: t(value) }))}
+                  value={title}
+                  onChange={setTitle}
+                />
+              </div>
+            )}
             <p>{t('merge')}</p>
             <p>
               {t('merged', { count: original.markers.length + next.markers.length })} · {t('favoriteResult')}{' '}
