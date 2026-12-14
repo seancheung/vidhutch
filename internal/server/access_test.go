@@ -27,6 +27,66 @@ func TestSameOriginWritesAndStaticPaths(t *testing.T) {
 	}
 }
 
+func TestLibraryWritesBehindHTTPSProxy(t *testing.T) {
+	a := newLibrary(t)
+	// The browser sees HTTPS, but the proxy connects to VidHutch over HTTP.
+	headers := []string{"Origin", "https://library.test", "X-Forwarded-Proto", "https"}
+	a.request("POST", "titles/validate", object{"title_rules": []object{}}, 200, headers...)
+	a.request("PATCH", "libraries/1", object{"name": "Proxied"}, 200, append(headers, "Sec-Fetch-Site", "same-origin")...)
+
+	// A proxy may also replace Host with the upstream address.
+	a.request("PATCH", "libraries/1", object{"name": "Updated"}, 200,
+		"Origin", "https://media.example:8443", "Sec-Fetch-Site", "same-origin")
+	if got := a.get("libraries/1")["name"]; got != "Updated" {
+		t.Fatal(got)
+	}
+}
+
+func TestProxyOriginChecks(t *testing.T) {
+	a := newLibrary(t)
+	for _, headers := range [][]string{
+		{"Origin", "https://other.test", "X-Forwarded-Host", "other.test"},
+		{"Origin", "https://library.test:8443"},
+		{"Origin", "http://library.test"},
+		{"Origin", "https://library.test", "Sec-Fetch-Site", "cross-site"},
+		{"Origin", "https://library.test", "Sec-Fetch-Site", "same-site"},
+		{"Origin", "https://other.test", "Sec-Fetch-Site", "none"},
+		{"Origin", "null", "Sec-Fetch-Site", "same-origin"},
+		{"Origin", "https://library.test/path", "Sec-Fetch-Site", "same-origin"},
+	} {
+		w := a.request("PATCH", "libraries/1", object{"name": "Rejected"}, 403, append(headers, "X-Forwarded-Proto", "https")...)
+		if decodeResponse[object](t, w)["code"] != "cross_origin" {
+			t.Fatal(headers, w.Body.String())
+		}
+	}
+	if got := a.get("libraries/1")["name"]; got != "home" {
+		t.Fatal(got)
+	}
+}
+
+func TestOriginFallback(t *testing.T) {
+	for _, tc := range []struct {
+		target, origin, proto string
+		want                  bool
+	}{
+		{"http://library.test:443", "https://library.test", "https", true},
+		{"http://library.test:8443", "https://library.test:8443", "https", true},
+		{"http://library.test", "https://library.test", "https, http", false},
+		{"http://library.test", "http://library.test:80", "http", true},
+		{"https://library.test", "https://library.test", "", true},
+		{"https://library.test", "http://library.test", "http", false},
+	} {
+		r := httptest.NewRequest(http.MethodPost, tc.target, nil)
+		r.Header.Set("Origin", tc.origin)
+		if tc.proto != "" {
+			r.Header.Set("X-Forwarded-Proto", tc.proto)
+		}
+		if got := sameOrigin(r); got != tc.want {
+			t.Errorf("target %s, origin %s, forwarded proto %q: got %v", tc.target, tc.origin, tc.proto, got)
+		}
+	}
+}
+
 func TestReadOnlyRootBoundaries(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "media")

@@ -42,6 +42,8 @@ volumes:
 
 **Network access** is local by default. To use VidHutch from other devices, replace `127.0.0.1` with the host’s private IP address. Keep access limited to a trusted network. Anyone who can reach the service can read the originals and edit the library.
 
+If an HTTPS reverse proxy forwards requests over HTTP, preserve the browser’s `Sec-Fetch-Site` header. For clients that omit it, forward the original `Host` (including any nonstandard port) and set `X-Forwarded-Proto` to `https` at the proxy.
+
 Run these commands in the same directory to start or update VidHutch.
 
 ```sh

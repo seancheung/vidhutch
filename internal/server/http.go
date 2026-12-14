@@ -183,6 +183,49 @@ func (s *Server) routes() {
 		s.mux.HandleFunc("GET "+p, page)
 	}
 }
+
+func sameOrigin(r *http.Request) bool {
+	if len(r.Header.Values("Sec-Fetch-Site")) > 1 || len(r.Header.Values("Origin")) > 1 {
+		return false
+	}
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || origin != u.Scheme+"://"+u.Host {
+		return false
+	}
+	// The browser compares the public URLs before a reverse proxy terminates
+	// TLS or rewrites Host. Only an explicit same-origin result is conclusive.
+	if site == "same-origin" {
+		return true
+	}
+
+	// Without Fetch Metadata, require the original Host and a single scheme.
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	} else if proto := r.Header.Values("X-Forwarded-Proto"); len(proto) > 0 {
+		if len(proto) != 1 {
+			return false
+		}
+		scheme = strings.ToLower(strings.TrimSpace(proto[0]))
+	}
+	if u.Scheme != scheme {
+		return false
+	}
+	defaultPort := ":80"
+	if scheme == "https" {
+		defaultPort = ":443"
+	}
+	return strings.EqualFold(strings.TrimSuffix(u.Host, defaultPort), strings.TrimSuffix(r.Host, defaultPort))
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
@@ -192,14 +235,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
-		site := r.Header.Get("Sec-Fetch-Site")
-		origin := r.Header.Get("Origin")
-		u, err := url.Parse(origin)
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		if site != "" && site != "same-origin" && site != "none" || origin != "" && (err != nil || u.Scheme != scheme || !strings.EqualFold(u.Host, r.Host)) {
+		if !sameOrigin(r) {
 			respond(w, 403, object{"code": "cross_origin"})
 			return
 		}
