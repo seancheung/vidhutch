@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -94,7 +95,7 @@ func (m metadata) primary() (stream, int64, error) {
 		}
 	}
 	if video.Codec == "" {
-		return stream{}, 0, probeFailed
+		return stream{}, 0, fmt.Errorf("%w: ffprobe found no usable video stream with a codec and dimensions", probeFailed)
 	}
 	duration := ms(m.Format.Duration)
 	if duration == 0 {
@@ -141,8 +142,8 @@ func (q *Queue) probe(ctx context.Context, j job) error {
 		return err
 	}
 	var m metadata
-	if json.Unmarshal(data, &m) != nil {
-		return probeFailed
+	if err := json.Unmarshal(data, &m); err != nil {
+		return fmt.Errorf("%w: decode ffprobe JSON: %w", probeFailed, err)
 	}
 	video, duration, err := m.primary()
 	if err != nil {

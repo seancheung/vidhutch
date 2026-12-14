@@ -612,6 +612,8 @@ async function run() {
   assert.equal(await thumbnailMode(add).innerText(), en['lib.thumbnailMode.manual'])
   await checkThumbnailBadges(add, en, 'manual', '3×3')
   assert.equal(await add.getByLabel(en.maxEdge).inputValue(), '1080')
+  assert.equal(await add.getByLabel(en.startOffset).inputValue(), '1')
+  assert.equal(await add.getByLabel(en.endOffset).inputValue(), '1')
   assert.equal(await add.getByLabel(en.jpegQuality).inputValue(), '80')
   assert.equal(await dialogHeight(add), emptyHeight)
   await add.getByLabel(en.jpegQuality).fill('101')
@@ -827,6 +829,36 @@ async function run() {
   }
   let order = 'desc'
   await checkSort('added', order)
+  const checkCardTitle = async () => {
+    const title = page.locator('.video-item .caption h3').first()
+    await title.hover()
+    const hits = await title.evaluate((el) => {
+      const card = el.closest('.video-item')
+      const link = card.querySelector('.open-video')
+      const atCenter = (node) => {
+        const { left, top, width, height } = node.getBoundingClientRect()
+        return document.elementFromPoint(left + width / 2, top + height / 2)
+      }
+      const caption = card.querySelector('.caption').getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      const outside = [atCenter(card.querySelector('.poster')), atCenter(card.querySelector('.meta'))]
+      if (caption.right - rect.right > 4)
+        outside.push(document.elementFromPoint(caption.right - 2, rect.top + rect.height / 2))
+      return {
+        title: atCenter(el) === el && el.title === el.textContent && el.closest('a') === link,
+        card: outside.every((target) => target === link && !target.closest('[title]')),
+      }
+    })
+    assert.deepEqual(hits, { title: true, card: true })
+  }
+  await checkCardTitle()
+  const markedOnly = role('button', en['filter.marked'])
+  assert.equal(await markedOnly.getAttribute('aria-pressed'), 'false')
+  await markedOnly.click()
+  await page.getByText(en.noneFound, { exact: true }).waitFor()
+  await click(en.clearFilters, page.locator('.empty'))
+  await total(18)
+  assert.equal(await markedOnly.getAttribute('aria-pressed'), 'false')
   for (const key of ['created', 'modified', 'added']) {
     await sort.click()
     await role('option', en[key]).click()
@@ -1114,6 +1146,7 @@ async function run() {
   const firstRow = page.locator('.list-item').first()
   const zoom = role('button', en.previewThumbnail, firstRow)
   await zoom.waitFor({ state: 'attached' })
+  await checkCardTitle()
   await firstRow.locator('.open-video').focus()
   await page.keyboard.press('Tab')
   assert.ok(await zoom.evaluate((el) => el === document.activeElement))
@@ -1332,6 +1365,14 @@ async function run() {
   await page.reload()
   await page.locator('article').first().waitFor()
   scope([movies], [empty])
+  await click(en['filter.available'])
+  await markedOnly.click()
+  await page.locator('.heading').getByText(en['total.one'].replace('{count}', '1'), { exact: true }).waitFor()
+  assert.equal(await markedOnly.getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.locator('.open-video').getAttribute('href'), '/videos/' + original.id)
+  await markedOnly.click()
+  await click(en['filter.available'])
+  await total(18)
   await page.getByLabel(en.search).fill(zh.name)
   await page.waitForURL(/q=/)
   await page.locator('.hit').first().waitFor()

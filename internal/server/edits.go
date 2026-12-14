@@ -89,6 +89,7 @@ func (s *Server) marker(r *http.Request) (any, error) {
 	if mid != 0 && in.Generate != nil {
 		return nil, invalid
 	}
+	var previous string
 	err := s.write(func(tx *sql.Tx) error {
 		var dur sql.NullInt64
 		var version string
@@ -132,6 +133,10 @@ func (s *Server) marker(r *http.Request) (any, error) {
 			if err != nil {
 				return err
 			}
+			err = tx.QueryRow("DELETE FROM marker_thumbnails WHERE marker_id=? RETURNING path", mid).Scan(&previous)
+			if err != nil && err != sql.ErrNoRows {
+				return err
+			}
 			if r.Method == "DELETE" {
 				if _, err := tx.Exec("DELETE FROM markers WHERE id=?", mid); err != nil {
 					return err
@@ -139,15 +144,7 @@ func (s *Server) marker(r *http.Request) (any, error) {
 				return touch(tx, vid)
 			}
 			// A frame belongs to a specific timestamp. Only replace one that was requested.
-			result, err := tx.Exec("DELETE FROM marker_thumbnails WHERE marker_id=?", mid)
-			if err != nil {
-				return err
-			}
-			count, err := result.RowsAffected()
-			if err != nil {
-				return err
-			}
-			generate = pending || count > 0
+			generate = pending || previous != ""
 		}
 		if mid == 0 || moved {
 			pos = *in.Position
@@ -170,6 +167,9 @@ func (s *Server) marker(r *http.Request) (any, error) {
 		}
 		return touch(tx, vid)
 	})
+	if err == nil && previous != "" {
+		s.queue.RemoveMarkerThumbnail(previous)
+	}
 	return object{"id": mid}, err
 }
 

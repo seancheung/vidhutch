@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"vidhutch/internal/imagefile"
 	"vidhutch/internal/playback"
 	"vidhutch/internal/queue"
 	"vidhutch/internal/store"
@@ -31,15 +32,16 @@ type Options struct {
 }
 
 type Server struct {
-	db      *sql.DB
-	mux     *http.ServeMux
-	player  *playback.Manager
-	queue   *queue.Queue
-	mounts  []string
-	covers  string
-	thumbs  string
-	cancel  context.CancelFunc
-	changes atomic.Uint64
+	db           *sql.DB
+	mux          *http.ServeMux
+	player       *playback.Manager
+	queue        *queue.Queue
+	mounts       []string
+	covers       string
+	thumbs       string
+	markerThumbs string
+	cancel       context.CancelFunc
+	changes      atomic.Uint64
 }
 
 func New(opt Options) (*Server, error) {
@@ -47,9 +49,12 @@ func New(opt Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{mounts: mounts, thumbs: filepath.Join(opt.Data, "thumbnails"), covers: filepath.Join(opt.Data, "covers"), mux: http.NewServeMux()}
-	if err = os.MkdirAll(s.thumbs, 0750); err != nil {
-		return nil, err
+	s := &Server{
+		mounts:       mounts,
+		mux:          http.NewServeMux(),
+		thumbs:       filepath.Join(opt.Data, "thumbnails"),
+		markerThumbs: filepath.Join(opt.Data, "markers"),
+		covers:       filepath.Join(opt.Data, "covers"),
 	}
 	if err = os.MkdirAll(s.covers, 0750); err != nil {
 		return nil, err
@@ -58,12 +63,16 @@ func New(opt Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = imagefile.Clean(s.db, s.covers, "SELECT cover_path FROM media_libraries WHERE cover_path IS NOT NULL"); err != nil {
+		s.db.Close()
+		return nil, err
+	}
 	s.player, err = playback.New(filepath.Join(opt.Cache, "hls"), s.source, s.config, s.notify)
 	if err != nil {
 		s.db.Close()
 		return nil, err
 	}
-	s.queue = queue.New(s.db, s.thumbs, s.player.Active, s.notify)
+	s.queue = queue.New(s.db, s.thumbs, s.markerThumbs, s.player.Active, s.notify)
 	s.queue.SetAllowedFolder(s.allowedFolder)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel

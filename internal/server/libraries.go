@@ -129,7 +129,7 @@ func (s *Server) saveLibrary(r *http.Request) (any, error) {
 		f.path = path
 	}
 	var oldCover sql.NullString
-	var thumbnails []string
+	var thumbnails []thumbnailFile
 	if in.Cover != nil && *in.Cover != "" {
 		path, err := s.saveCover(*in.Cover)
 		if err != nil {
@@ -199,7 +199,7 @@ func (s *Server) saveLibrary(r *http.Request) (any, error) {
 
 // Folder membership is a replacement set. An existing ID is valid only in
 // its current library. No edit can implicitly move a folder from another one.
-func (s *Server) replaceFolders(tx *sql.Tx, library int64, folders folderList) ([]string, error) {
+func (s *Server) replaceFolders(tx *sql.Tx, library int64, folders folderList) ([]thumbnailFile, error) {
 	current, err := list(tx, "SELECT id FROM media_roots WHERE library_id=?", library)
 	if err != nil {
 		return nil, err
@@ -217,7 +217,7 @@ func (s *Server) replaceFolders(tx *sql.Tx, library int64, folders folderList) (
 			return nil, err
 		}
 	}
-	var thumbnails []string
+	var thumbnails []thumbnailFile
 	for _, row := range current {
 		root := row["id"].(int64)
 		if keep[root] {
@@ -240,23 +240,33 @@ func (s *Server) replaceFolders(tx *sql.Tx, library int64, folders folderList) (
 	return thumbnails, nil
 }
 
-// The root owns its scans, files, videos, jobs and marker images. Only video
-// thumbnails live outside SQLite. Retire their files after the edit commits.
-func removeFolder(tx *sql.Tx, root int64) ([]string, error) {
-	rows, err := tx.Query(`SELECT t.path FROM media_files f
-		JOIN videos v ON v.media_file_id=f.id JOIN thumbnails t ON t.video_id=v.id
-		WHERE f.media_root_id=?`, root)
+type thumbnailFile struct {
+	path   string
+	marker bool
+}
+
+// Capture both sets of paths before the root's cascading delete. Retire
+// files only after the entire library edit has committed.
+func removeFolder(tx *sql.Tx, root int64) ([]thumbnailFile, error) {
+	rows, err := tx.Query(`WITH owned AS (
+		SELECT v.id FROM media_files f JOIN videos v ON v.media_file_id=f.id
+		WHERE f.media_root_id=?
+	)
+	SELECT t.path,0 FROM owned v JOIN thumbnails t ON t.video_id=v.id
+	UNION ALL
+	SELECT mt.path,1 FROM owned v JOIN markers m ON m.video_id=v.id
+		JOIN marker_thumbnails mt ON mt.marker_id=m.id`, root)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var paths []string
+	var paths []thumbnailFile
 	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
+		var file thumbnailFile
+		if err := rows.Scan(&file.path, &file.marker); err != nil {
 			return nil, err
 		}
-		paths = append(paths, path)
+		paths = append(paths, file)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -265,11 +275,15 @@ func removeFolder(tx *sql.Tx, root int64) ([]string, error) {
 	return paths, err
 }
 
-func (s *Server) finishFolderChange(thumbnails []string) {
+func (s *Server) finishFolderChange(thumbnails []thumbnailFile) {
 	s.queue.Revalidate()
 	s.player.Revalidate()
-	for _, path := range thumbnails {
-		s.queue.RemoveThumbnail(path)
+	for _, file := range thumbnails {
+		if file.marker {
+			s.queue.RemoveMarkerThumbnail(file.path)
+		} else {
+			s.queue.RemoveThumbnail(file.path)
+		}
 	}
 }
 
@@ -385,7 +399,7 @@ func (s *Server) deleteLibrary(r *http.Request) (any, error) {
 		return nil, invalid
 	}
 	var old sql.NullString
-	var thumbnails []string
+	var thumbnails []thumbnailFile
 	err := s.write(func(tx *sql.Tx) error {
 		var revision int64
 		if err := tx.QueryRow("SELECT cover_path,updated_at FROM media_libraries WHERE id=?", id(r)).Scan(&old, &revision); err != nil {

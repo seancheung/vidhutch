@@ -25,6 +25,7 @@
   "filter.unavailable": "Unavailable",
   "filter.disabled": "Disabled",
   "filter.available": "Available videos only",
+  "filter.marked": "Only videos with markers",
   "filter.clearScope": "Clear library and folder filters",
   "filter.invalid": "Remove the invalid library or folder ID to browse videos.",
   "filter.manage": "Manage libraries",

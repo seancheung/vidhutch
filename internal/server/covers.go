@@ -2,17 +2,16 @@ package server
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/base64"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 
 	_ "golang.org/x/image/webp"
+
+	"vidhutch/internal/imagefile"
 )
 
 // Check dimensions before decoding the full image. Both cover and thumbnail
@@ -43,25 +42,11 @@ func (s *Server) saveCover(dataURL string) (string, error) {
 	if !ok || header != "data:image/"+format+";base64" {
 		return "", bad
 	}
-	file, err := os.CreateTemp(s.covers, "library-*."+format)
-	if err != nil {
-		return "", err
-	}
-	_, err = file.Write(data)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		_ = os.Remove(file.Name())
-		return "", err
-	}
-	return "covers/" + filepath.Base(file.Name()), nil
+	return imagefile.Write(s.covers, data, format)
 }
 
 func (s *Server) removeCover(path string) {
-	if path != "" && path == "covers/"+filepath.Base(path) {
-		_ = os.Remove(filepath.Join(s.covers, filepath.Base(path)))
-	}
+	imagefile.Remove(s.covers, path)
 }
 
 func (s *Server) cover(w http.ResponseWriter, r *http.Request) {
@@ -75,17 +60,5 @@ func (s *Server) cover(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	f, err := os.OpenInRoot(s.covers, filepath.Base(path))
-	if err != nil {
-		failure(w, sql.ErrNoRows)
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		failure(w, sql.ErrNoRows)
-		return
-	}
-	w.Header().Set("Cache-Control", "private, no-cache")
-	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	serveImageFile(w, r, s.covers, path)
 }

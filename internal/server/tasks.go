@@ -54,7 +54,7 @@ func (s *Server) confirm(r *http.Request) (any, error) {
 func (s *Server) scans(r *http.Request) (any, error) {
 	return s.page(r, `b.id,b.media_root_id,b.include_subfolders bool_include_subfolders,b.status,b.total_files,
   b.new_files,b.modified_files,b.missing_files,b.failed_files,b.started_at,b.finished_at,
-  r.name root_name,r.path mount_path,j.id job_id,j.error_message,
+  r.name root_name,r.path mount_path,j.id job_id,j.error_message,json_extract(j.payload,'$.error_detail') error_detail,
   (SELECT count(*) FROM jobs WHERE scan_run_id=b.id AND type!='scan' AND status IN ('queued','running')) pending,
   (SELECT count(*) FROM jobs WHERE scan_run_id=b.id AND type!='scan' AND status='failed') errors`,
 		" FROM scan_runs b JOIN media_roots r ON b.media_root_id=r.id JOIN jobs j ON j.scan_run_id=b.id AND j.type='scan'", "b.status='awaiting_confirmation' DESC,b.id DESC")
@@ -76,7 +76,8 @@ func (s *Server) jobs(r *http.Request) (any, error) {
 			args = append(args, val)
 		}
 	}
-	return s.page(r, `j.id,j.type,`+status+` status,j.scan_run_id,j.progress,j.attempts,j.error_message,j.started_at,j.finished_at,
+	return s.page(r, `j.id,j.type,`+status+` status,j.scan_run_id,j.progress,j.attempts,j.error_message,
+ json_extract(j.payload,'$.error_detail') error_detail,j.started_at,j.finished_at,
  coalesce(l.name,r.name||coalesce('/'||f.relative_path,'')) target, r.path mount_path,
  j.library_id,j.processed_files,coalesce(b.total_files,j.total_files) total_files,j.updated_files`, from, "j.status='running' DESC,j.id DESC", args...)
 }

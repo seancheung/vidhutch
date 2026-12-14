@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"vidhutch/internal/imagefile"
 	"vidhutch/internal/playback"
 	"vidhutch/launcher/share"
 )
@@ -186,14 +187,22 @@ func (s *Server) thumbnail(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	f, err := os.OpenInRoot(s.thumbs, filepath.FromSlash(path))
+	serveImageFile(w, r, s.thumbs, path)
+}
+
+func serveImageFile(w http.ResponseWriter, r *http.Request, dir, name string) {
+	if !imagefile.ValidName(name) {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.OpenInRoot(dir, name)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil {
+	if err != nil || !info.Mode().IsRegular() {
 		http.NotFound(w, r)
 		return
 	}
@@ -202,17 +211,15 @@ func (s *Server) thumbnail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) markerThumbnail(w http.ResponseWriter, r *http.Request) {
-	var data []byte
-	err := s.db.QueryRowContext(r.Context(), "SELECT mt.data"+videoFrom+`
-		JOIN markers m ON m.video_id=v.id JOIN marker_thumbnails mt ON mt.marker_id=m.id
-		WHERE v.id=? AND m.id=?`, id(r), number(r.PathValue("marker"))).Scan(&data)
+	var path string
+	err := s.db.QueryRowContext(r.Context(), `SELECT mt.path FROM markers m
+		JOIN marker_thumbnails mt ON mt.marker_id=m.id
+		WHERE m.video_id=? AND m.id=?`, id(r), number(r.PathValue("marker"))).Scan(&path)
 	if err != nil {
 		failure(w, err)
 		return
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "private, no-cache")
-	_, _ = w.Write(data)
+	serveImageFile(w, r, s.markerThumbs, path)
 }
 
 func (s *Server) external(r *http.Request) (any, error) {

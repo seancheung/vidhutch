@@ -16,20 +16,20 @@ func TestThumbnailFrameSelection(t *testing.T) {
 		}
 	}
 	q, dir := fixture(t)
-	// A 12-second clip. At 8s the first non-black scene reappears briefly
-	// between two brighter scenes. The 3s–5s interval is completely static.
+	// At 80s the first non-black scene reappears briefly between two
+	// brighter scenes. The 10s–70s interval is completely static.
 	var frames bytes.Buffer
 	for _, scene := range []struct {
 		count int
 		gray  byte
 	}{
-		{15, 0}, {35, 60}, {100, 120}, {40, 180},
-		{20, 60}, {40, 180}, {35, 240}, {15, 0},
+		{3, 0}, {47, 60}, {305, 120}, {42, 180},
+		{6, 60}, {72, 180}, {122, 240}, {3, 0},
 	} {
 		frames.Write(bytes.Repeat([]byte{scene.gray}, scene.count*80*48))
 	}
 	cmd := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "rawvideo", "-pixel_format", "gray",
-		"-video_size", "80x48", "-framerate", "25", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+		"-video_size", "80x48", "-framerate", "5", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p",
 		"-preset", "ultrafast", "-crf", "10", filepath.Join(dir, "scenes.mp4"))
 	cmd.Stdin = &frames
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -63,7 +63,7 @@ func TestThumbnailFrameSelection(t *testing.T) {
 	checkCells(&p, nil, 0, 120, 60, 0)
 	p.FilterBlackFrames, p.DeduplicateSimilar = true, true
 	checkCells(&p, nil, 60, 120, 180, 240)
-	p.Rows, p.StartOffset, p.EndOffset = 1, 3, 7
+	p.Rows, p.StartOffset, p.EndOffset = 1, 10, 50
 	checkCells(&p, nil, 120, 120)
 	// Exact player captures keep the requested black frame.
 	position := int64(100)

@@ -7,6 +7,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	"vidhutch/internal/imagefile"
 )
 
 const thumbnailGenerationDisabled problem = "thumbnail_generation_disabled"
@@ -110,7 +112,7 @@ func CancelMarkerThumbnail(tx *sql.Tx, markerID int64) (bool, error) {
 }
 
 func (q *Queue) hasThumbnail(path string) bool {
-	if !generatedName.MatchString(path) {
+	if !imagefile.ValidName(path) {
 		return false
 	}
 	info, err := os.Lstat(filepath.Join(q.dir, path))

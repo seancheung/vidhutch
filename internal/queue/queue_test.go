@@ -13,9 +13,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"vidhutch/internal/store"
 )
@@ -47,6 +50,13 @@ func expect[T comparable](t *testing.T, actual, expected T) {
 	}
 }
 
+func expectImageName(t *testing.T, name, extension string) {
+	t.Helper()
+	id, err := uuid.Parse(strings.TrimSuffix(name, extension))
+	check(t, err)
+	expect(t, name, id.String()+extension)
+}
+
 func fixture(t *testing.T) (*Queue, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -54,10 +64,12 @@ func fixture(t *testing.T) (*Queue, string) {
 	check(t, err)
 	t.Cleanup(func() { db.Close() })
 	thumbs := filepath.Join(dir, "thumbnails")
+	markerThumbs := filepath.Join(dir, "markers")
 	root := filepath.Join(dir, "media")
 	check(t, os.Mkdir(thumbs, 0755))
+	check(t, os.Mkdir(markerThumbs, 0755))
 	check(t, os.Mkdir(root, 0755))
-	q := New(db, thumbs, nil, nil)
+	q := New(db, thumbs, markerThumbs, nil, nil)
 	stmt(t, q, "INSERT INTO media_libraries(name,created_at,updated_at) VALUES('Movies',1,1)")
 	stmt(t, q, "INSERT INTO media_roots(library_id,name,path) VALUES(1,'Home',?)", root)
 	return q, root
@@ -421,11 +433,13 @@ func TestGenerateMissingAndClearRespectLibraryAndActiveJobs(t *testing.T) {
 	_, err = q.Retry(stale.id)
 	expect(t, Code(err), "conflict")
 	first := value[string](t, q, "SELECT path FROM thumbnails WHERE video_id=1")
+	expectImageName(t, first, ".png")
 	got, err := os.ReadFile(filepath.Join(q.dir, first))
 	check(t, err)
 	expect(t, string(got), string(original))
 	check(t, q.UploadThumbnail(3, original, "jpeg", 10, 12))
 	second := value[string](t, q, "SELECT path FROM thumbnails WHERE video_id=3")
+	expectImageName(t, second, ".jpeg")
 	ids, err = q.GenerateMissing(0)
 	check(t, err)
 	expect(t, len(ids), 1)
@@ -502,8 +516,8 @@ func TestFrameTimesAndMetadata(t *testing.T) {
 	}
 	single = newGridSampler(ThumbnailSettings{Rows: 1, Cols: 1, StartOffset: 3.25, EndOffset: 1}, 60000)
 	expect(t, single.positions(0)[0], 31.125)
-	grid = newGridSampler(ThumbnailSettings{Rows: 2, Cols: 2, StartOffset: 5, EndOffset: 15}, 60000)
-	for i, want := range []string{"5.000000", "18.333333", "31.666667", "45.000000"} {
+	grid = newGridSampler(ThumbnailSettings{Rows: 2, Cols: 2, StartOffset: 5, EndOffset: 15}, 90000)
+	for i, want := range []string{"5.000000", "28.333333", "51.666667", "75.000000"} {
 		expect(t, seconds(grid.positions(i)[0]), want)
 	}
 	expect(t, ms("NaN"), int64(0))
@@ -529,6 +543,11 @@ func TestJPEGQuality(t *testing.T) {
 // original timeline. Check the timestamps of the encoded cells.
 func ramp(t *testing.T, path string) {
 	t.Helper()
+	rampAtRate(t, path, "25")
+}
+
+func rampAtRate(t *testing.T, path, rate string) {
+	t.Helper()
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skip("media tools unavailable")
@@ -539,7 +558,7 @@ func ramp(t *testing.T, path string) {
 		frames.Write(bytes.Repeat([]byte{byte(26 + i)}, 160*90))
 	}
 	cmd := exec.CommandContext(t.Context(), "ffmpeg", "-v", "error", "-f", "rawvideo", "-pixel_format", "gray",
-		"-video_size", "160x90", "-framerate", "25", "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "10", path)
+		"-video_size", "160x90", "-framerate", rate, "-i", "pipe:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "10", path)
 	cmd.Stdin = &frames
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("fixture: %v: %s", err, out)
@@ -549,10 +568,10 @@ func ramp(t *testing.T, path string) {
 func TestRealProbeAndAllThumbnailGrids(t *testing.T) {
 	q, dir := fixture(t)
 	path := filepath.Join(dir, "sample #1%.mp4")
-	ramp(t, path)
+	rampAtRate(t, path, "5/2")
 	scanRoot(t, q, 1)
 	run(t, q, "probe", "completed")
-	expect(t, value[int](t, q, "SELECT duration_ms FROM media_files"), 8000)
+	expect(t, value[int](t, q, "SELECT duration_ms FROM media_files"), 80000)
 	expect(t, value[string](t, q, "SELECT codec FROM media_streams"), "h264")
 	expect(t, value[int](t, q, "SELECT count(*) FROM jobs WHERE type='thumbnail'"), 0)
 	stmt(t, q, `UPDATE media_libraries SET thumbnail_settings=json_set(thumbnail_settings,'$.format','webp')`)
@@ -562,6 +581,7 @@ func TestRealProbeAndAllThumbnailGrids(t *testing.T) {
 	expect(t, value[int](t, q, `SELECT json_extract(payload,'$.max_edge') FROM jobs WHERE type='thumbnail'`), 1080)
 	run(t, q, "thumbnail", "completed")
 	last := value[string](t, q, "SELECT path FROM thumbnails")
+	expectImageName(t, last, ".webp")
 	data, err := os.ReadFile(filepath.Join(q.dir, last))
 	check(t, err)
 	expect(t, string(data[8:12]), "WEBP")
@@ -574,6 +594,7 @@ func TestRealProbeAndAllThumbnailGrids(t *testing.T) {
 				t.Fatal("prior image not retired")
 			}
 			last = value[string](t, q, "SELECT path FROM thumbnails")
+			expectImageName(t, last, ".jpeg")
 			data, err = os.ReadFile(filepath.Join(q.dir, last))
 			check(t, err)
 			img, err := jpeg.Decode(bytes.NewReader(data))
@@ -612,7 +633,7 @@ func TestRealProbeAndAllThumbnailGrids(t *testing.T) {
 
 func TestLongEdgeLimitsFinalSheetAndSingleFrame(t *testing.T) {
 	q, dir := fixture(t)
-	ramp(t, filepath.Join(dir, "sample.mp4"))
+	rampAtRate(t, filepath.Join(dir, "sample.mp4"), "5/2")
 	scanRoot(t, q, 1)
 	run(t, q, "probe", "completed")
 	stale, err := q.GenerateThumbnail(1, nil, nil)
@@ -660,13 +681,10 @@ func TestOneFramePortraitClip(t *testing.T) {
 	check(t, err)
 	img, err := jpeg.Decode(bytes.NewReader(data))
 	check(t, err)
-	expect(t, img.Bounds().Dy(), 180)
-	expect(t, img.Bounds().Dx(), 153)
-	for i := 0; i < 6; i++ {
-		r, _, _, _ := img.At(i%3*51+25, i/3*90+45).RGBA()
-		if r>>8 < 220 {
-			t.Fatalf("missing frame in cell %d", i)
-		}
+	expect(t, img.Bounds().Size(), image.Pt(90, 160))
+	r, g, b, _ := img.At(45, 80).RGBA()
+	if r>>8 < 220 || g>>8 > 20 || b>>8 > 20 {
+		t.Fatal("expected the single red frame")
 	}
 }
 
@@ -684,11 +702,10 @@ func TestSamplingOffsetsFollowRemainingInterval(t *testing.T) {
 	check(t, err)
 	img, err := jpeg.Decode(bytes.NewReader(data))
 	check(t, err)
-	for i, sec := range []float64{4.125, 7.125} {
-		r, _, _, _ := img.At(i*160+80, 45).RGBA()
-		if math.Abs(float64(r>>8)-(26+sec*25)) > 6 {
-			t.Fatalf("cell %d did not sample %.3fs", i, sec)
-		}
+	expect(t, img.Bounds().Size(), image.Pt(160, 90))
+	r, _, _, _ := img.At(80, 45).RGBA()
+	if math.Abs(float64(r>>8)-(26+5.625*25)) > 6 {
+		t.Fatal("expected the midpoint of the 4.125s–7.125s interval")
 	}
 	for _, end := range []float64{3.875, 4, 9} {
 		settings.EndOffset = end
@@ -707,12 +724,12 @@ func TestFrameFromPlaybackAndQueuedSettingsSnapshot(t *testing.T) {
 	ramp(t, filepath.Join(dir, "sample.mp4"))
 	scanRoot(t, q, 1)
 	run(t, q, "probe", "completed")
-	stmt(t, q, `UPDATE media_libraries SET thumbnail_settings=json_set(thumbnail_settings,'$.rows',1,'$.cols',2,'$.max_edge',164)`)
+	stmt(t, q, `UPDATE media_libraries SET thumbnail_settings=json_set(thumbnail_settings,'$.rows',1,'$.cols',2,'$.max_edge',154)`)
 	_, err := q.GenerateMissing(1)
 	check(t, err)
 	stmt(t, q, `UPDATE media_libraries SET thumbnail_settings=json_set(thumbnail_settings,'$.rows',4,'$.cols',4,'$.max_edge',100,'$.start_offset',10)`)
 	run(t, q, "thumbnail", "completed")
-	expect(t, value[int](t, q, "SELECT width FROM thumbnails"), 164)
+	expect(t, value[int](t, q, "SELECT width FROM thumbnails"), 154)
 	jobs, err := q.GenerateMissing(1)
 	check(t, err)
 	expect(t, len(jobs), 0)
@@ -728,6 +745,7 @@ func TestFrameFromPlaybackAndQueuedSettingsSnapshot(t *testing.T) {
 		expect(t, j.id, id)
 		expect(t, value[string](t, q, "SELECT payload FROM jobs WHERE id=?", id), "{}")
 		path := value[string](t, q, "SELECT path FROM thumbnails")
+		expectImageName(t, path, ".jpeg")
 		data, err := os.ReadFile(filepath.Join(q.dir, path))
 		check(t, err)
 		img, err := jpeg.Decode(bytes.NewReader(data))

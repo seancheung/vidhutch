@@ -105,7 +105,7 @@ func TestLibraryThumbnailSettings(t *testing.T) {
 	load := func() object { return a.get("libraries/1")["thumbnail_settings"].(object) }
 	defaults := load()
 	if defaults["max_edge"] != float64(1080) || defaults["rows"] != float64(3) || defaults["cols"] != float64(3) ||
-		defaults["start_offset"] != float64(0) || defaults["end_offset"] != float64(0) ||
+		defaults["start_offset"] != float64(1) || defaults["end_offset"] != float64(1) ||
 		defaults["filter_black_frames"] != true || defaults["deduplicate_similar"] != false ||
 		defaults["format"] != "jpeg" || defaults["jpeg_quality"] != float64(80) {
 		t.Fatalf("unexpected defaults %v", defaults)

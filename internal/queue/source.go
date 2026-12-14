@@ -120,16 +120,46 @@ func (s *source) run(ctx context.Context, tool string, opts, output []string, fa
 	return toolOutput(ctx, cmd, failure)
 }
 
+var noToolOutput = errors.New("no output")
+
+// A decoder may report damage even with a zero exit status and no frame.
+// Drain stderr separately from the binary output and bound noisy diagnostics.
+type toolDiagnostics struct{ data []byte }
+
+func (d *toolDiagnostics) Write(p []byte) (int, error) {
+	const limit = 64 << 10
+	const omission = "\n[stderr truncated]\n"
+	d.data = append(d.data, p...)
+	if len(d.data) > limit {
+		// Preserve both the first decoder error and the final cause of exit.
+		copy(d.data[limit/2:], d.data[len(d.data)-limit/2:])
+		d.data = d.data[:limit]
+		copy(d.data[limit/2:], omission)
+	}
+	return len(p), nil
+}
+
 func toolOutput(ctx context.Context, cmd *exec.Cmd, failure problem) ([]byte, error) {
+	var stderr toolDiagnostics
+	cmd.Stderr = &stderr
 	data, err := cmd.Output()
-	if err != nil && ctx.Err() != nil {
-		return nil, fmt.Errorf("%w: %w", failure, ctx.Err())
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	} else if err == nil && len(data) != 0 {
+		return data, nil
+	} else if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		failure = toolMissing
 	}
-	if errors.Is(err, exec.ErrNotFound) {
-		return nil, toolMissing
+	detail := strings.TrimSpace(string(stderr.data))
+	tool := filepath.Base(cmd.Args[0])
+	if err == nil {
+		if detail != "" {
+			return nil, fmt.Errorf("%w: %s: no output\n%s", failure, tool, detail)
+		}
+		return nil, fmt.Errorf("%w: %s: %w", failure, tool, noToolOutput)
 	}
-	if err != nil {
-		return nil, failure
+	if detail != "" {
+		detail = "\n" + detail
 	}
-	return data, nil
+	return nil, fmt.Errorf("%w: %s: %w%s", failure, tool, err, detail)
 }

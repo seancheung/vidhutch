@@ -66,6 +66,7 @@ export type Scan = {
   pending: number
   errors: number
   error_message: string | null
+  error_detail: string | null
 }
 export const thumbnailModes = ['manual', 'auto', 'disabled'] as const
 export type ThumbnailMode = (typeof thumbnailModes)[number]
@@ -84,13 +85,21 @@ export const defaultThumbnailSettings: ThumbnailSettings = {
   rows: 3,
   cols: 3,
   max_edge: 1080,
-  start_offset: 0,
-  end_offset: 0,
+  start_offset: 1,
+  end_offset: 1,
   format: 'jpeg',
   jpeg_quality: 80,
   filter_black_frames: true,
   deduplicate_similar: false,
 }
+
+export function invalidThumbnailOffsets(settings: ThumbnailSettings, durationMs: number | null) {
+  if (durationMs == null) return false
+  const { start_offset, end_offset } = settings
+  if (durationMs <= 2000 && start_offset === 1 && end_offset === 1) return false
+  return Math.round((start_offset + end_offset) * 1000) >= durationMs
+}
+
 export type TitleRule = {
   mode: 'text' | 'regex'
   pattern: string
@@ -166,6 +175,7 @@ export type Job = {
   progress: number | null
   attempts: number
   error_message: string | null
+  error_detail: string | null
   started_at: number | null
   finished_at: number | null
   target: string

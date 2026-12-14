@@ -23,7 +23,7 @@ func Open(path string) (*sql.DB, error) {
 		switch version {
 		case 0:
 			_, err = db.Exec(schema)
-		case 16:
+		case 17:
 		default:
 			err = fmt.Errorf("unsupported database version %d", version)
 		}

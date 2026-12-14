@@ -11,6 +11,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"vidhutch/internal/imagefile"
 )
 
 func (a *libraryAPI) cards() []object {
@@ -139,7 +143,22 @@ func TestLibrariesStartEmptyAndRestoreWithoutScanning(t *testing.T) {
 	first := a.call("POST", "libraries", object{"name": "  Movies ", "folders": []object{folder(1, "movies"), folder(2, "films")}})
 	a.call("POST", "libraries", object{"name": "Empty", "sort_order": -1})
 	a.app.Close()
+	// Simulate an interruption after writing files but before committing their names.
+	var orphans []string
+	for _, folder := range []string{"thumbnails", "markers", "covers"} {
+		dir := filepath.Join(opt.Data, folder)
+		name, err := imagefile.Write(dir, []byte("orphan"), "jpeg")
+		if err != nil {
+			t.Fatal(err)
+		}
+		orphans = append(orphans, filepath.Join(dir, name))
+	}
 	start()
+	for _, path := range orphans {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("orphan after restart: %s, %v", path, err)
+		}
+	}
 	if got := a.get("libraries/1"); !reflect.DeepEqual(got, first) || got["name"] != "Movies" || got["folder_count"] != float64(2) || got["video_count"] != float64(0) {
 		t.Fatal(got)
 	}
@@ -218,6 +237,8 @@ func TestDirectoryPickerAndAtomicLibraryEdits(t *testing.T) {
 	}
 	if files, err := os.ReadDir(app.covers); err != nil || len(files) != 1 {
 		t.Fatal("cover rollback", files, err)
+	} else if id, err := uuid.Parse(strings.TrimSuffix(files[0].Name(), ".png")); err != nil || id.Version() != 4 || files[0].Name() != id.String()+".png" {
+		t.Fatalf("unexpected cover filename %q", files[0].Name())
 	}
 	a.call("PATCH", "libraries/2", object{"folders": []object{folder(1, "films"), folder(1, "path #1%")}, "cover": ""})
 	a.request("GET", coverPath, nil, 404)
@@ -287,6 +308,16 @@ func TestMovePreservesRecordsAndRemovalIsPermanent(t *testing.T) {
 	}
 }
 
+func (a *libraryAPI) seedMarkerThumbnail(marker int) string {
+	a.Helper()
+	name, err := imagefile.Write(a.app.markerThumbs, []byte("marker image"), "jpeg")
+	if err != nil {
+		a.Fatal(err)
+	}
+	a.execSQL("INSERT INTO marker_thumbnails(marker_id,generated_at,path) VALUES(?,1,?)", marker, name)
+	return filepath.Join(a.app.markerThumbs, name)
+}
+
 func TestRemovalDeletesOwnedRecordsAndThumbnails(t *testing.T) {
 	for _, action := range []string{"remove folder", "delete library"} {
 		t.Run(action, func(t *testing.T) {
@@ -299,7 +330,12 @@ func TestRemovalDeletesOwnedRecordsAndThumbnails(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			a.execSQL("INSERT INTO marker_thumbnails(marker_id,generated_at,data) VALUES(1,1,X'0102'),(2,1,X'0203'),(4,1,X'0405')")
+			for _, marker := range []int{1, 2, 4, 5} {
+				a.seedMarkerThumbnail(marker)
+			}
+			// A missing video without its own thumbnail can still have a marker image.
+			added := a.call("POST", "videos/6/markers", object{"position_ms": 1000})
+			a.seedMarkerThumbnail(int(added["id"].(float64)))
 			a.execSQL("INSERT INTO media_streams(media_file_id,stream_index,type,codec) VALUES(1,0,'video','h264')")
 			a.execSQL("UPDATE media_files SET status='missing' WHERE id=6")
 			a.call("POST", "scan-runs", object{"root_id": 1})
@@ -329,8 +365,10 @@ func TestRemovalDeletesOwnedRecordsAndThumbnails(t *testing.T) {
 					t.Errorf("%s: got %d, want %d, error %v", table, got, want, err)
 				}
 			}
-			if files, err := os.ReadDir(a.app.thumbs); err != nil || len(files) != wantImages {
-				t.Fatal(files, err)
+			for _, dir := range []string{a.app.thumbs, a.app.markerThumbs} {
+				if files, err := os.ReadDir(dir); err != nil || len(files) != wantImages {
+					t.Fatal(dir, files, err)
+				}
 			}
 			if tags := a.get("videos/2")["tags"]; !reflect.DeepEqual(tags, []any{"Shared"}) {
 				t.Fatal(tags)
@@ -351,7 +389,7 @@ func TestMissingScanAndDisableKeepRecordsAndThumbnails(t *testing.T) {
 	if err := a.app.queue.UploadThumbnail(1, []byte("image"), "jpeg", 1, 1); err != nil {
 		t.Fatal(err)
 	}
-	a.execSQL("INSERT INTO marker_thumbnails(marker_id,generated_at,data) VALUES(1,1,X'0102')")
+	a.seedMarkerThumbnail(1)
 	video := a.call("PATCH", "videos/1", object{"title": "Winter", "tags": []string{"Travel"}})
 	path := filepath.Join(a.paths[0], "events", "same.mp4")
 	if err := os.Rename(path, path+".offline"); err != nil {
@@ -383,6 +421,7 @@ func TestRejectedEditRestoresFolderAndQueuedWork(t *testing.T) {
 	if err := a.app.queue.UploadThumbnail(1, []byte("original"), "jpeg", 1, 1); err != nil {
 		t.Fatal(err)
 	}
+	a.seedMarkerThumbnail(1)
 	a.call("POST", "scan-runs", object{"root_id": 1})
 	before := a.get("libraries/1")
 	// Omitting folder 1 stages its removal. A conflict with another library
@@ -395,6 +434,9 @@ func TestRejectedEditRestoresFolderAndQueuedWork(t *testing.T) {
 		t.Fatal(jobs)
 	}
 	if got := a.request("GET", "videos/1/thumbnail", nil, 200).Body.String(); got != "original" {
+		t.Fatal(got)
+	}
+	if got := a.request("GET", "videos/1/markers/1/thumbnail", nil, 200).Body.String(); got != "marker image" {
 		t.Fatal(got)
 	}
 	a.checkVideos("library=1", 2, 6, 1)

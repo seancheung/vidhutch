@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,9 +45,37 @@ func Code(err error) string {
 	}
 }
 
+// Only media diagnostics are suitable for the task center. Unclassified
+// errors (for example, database errors) belong in the server log alone.
+func mediaDiagnostic(err error) string {
+	var p problem
+	if !errors.As(err, &p) || (p != thumbnailFailed && p != probeFailed && p != toolMissing) {
+		return ""
+	}
+	if err.Error() == p.Error() {
+		return ""
+	}
+	detail := strings.TrimSuffix(err.Error(), ": "+p.Error())
+	return strings.TrimSpace(strings.Replace(detail, p.Error()+": ", "", 1))
+}
+
+// Keep the operation and time at the start and the tool's final error at
+// the end. External tools may emit non-UTF-8 text or embedded NULs.
+func taskDetail(detail string) string {
+	const limit = 4096
+	const omission = "\n…\n"
+	detail = strings.ReplaceAll(strings.ToValidUTF8(detail, "\uFFFD"), "\x00", "\uFFFD")
+	if len(detail) <= limit {
+		return detail
+	}
+	const edge = (limit - len(omission)) / 2
+	return strings.ToValidUTF8(detail[:edge], "") + omission + strings.ToValidUTF8(detail[len(detail)-edge:], "")
+}
+
 type Queue struct {
 	db            *sql.DB
 	dir           string
+	markerDir     string
 	allowedFolder func(string) bool
 	playing       func() bool
 	notify        func()
@@ -56,14 +85,14 @@ type Queue struct {
 	wg            sync.WaitGroup
 }
 
-func New(db *sql.DB, thumbnailDir string, playing func() bool, notify func()) *Queue {
+func New(db *sql.DB, thumbnailDir, markerDir string, playing func() bool, notify func()) *Queue {
 	if playing == nil {
 		playing = func() bool { return false }
 	}
 	if notify == nil {
 		notify = func() {}
 	}
-	return &Queue{db: db, dir: thumbnailDir, playing: playing, notify: notify, allowedFolder: readableFolder,
+	return &Queue{db: db, dir: thumbnailDir, markerDir: markerDir, playing: playing, notify: notify, allowedFolder: readableFolder,
 		wake: make(chan struct{}, 1), active: make(map[*job]context.CancelCauseFunc)}
 }
 
@@ -93,6 +122,9 @@ func (q *Queue) signal() {
 // without converting interrupted operations into user cancellations.
 func (q *Queue) Start(ctx context.Context) error {
 	if err := os.MkdirAll(q.dir, 0750); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(q.markerDir, 0750); err != nil {
 		return err
 	}
 	if err := q.write(q.recoverJobs); err != nil {
@@ -339,8 +371,8 @@ func (q *Queue) execute(ctx context.Context, j job) {
 	} else if ctx.Err() != nil {
 		return
 	}
-	if !errors.Is(err, yieldToPlayback) && Code(err) == "internal" {
-		log.Printf("job %d: %v", j.id, err)
+	if !errors.Is(err, yieldToPlayback) && (Code(err) == "internal" || mediaDiagnostic(err) != "") {
+		log.Printf("job %d (%s, attempt %d): %v", j.id, j.kind, j.attempt, err)
 	}
 	if e := q.write(func(tx *sql.Tx) error { return q.fail(tx, j, err) }); e != nil && !errors.Is(e, conflict) {
 		log.Printf("finish job %d: %v", j.id, e)
@@ -376,6 +408,10 @@ func (q *Queue) fail(tx *sql.Tx, j job, cause error) error {
 		_, err := tx.Exec(`UPDATE jobs SET status='cancelled',finished_at=?,error_message=? WHERE id=?`, stamp, code, j.id)
 		return err
 	}
-	_, err := tx.Exec(`UPDATE jobs SET status='failed',finished_at=?,error_message=? WHERE id=?`, stamp, code, j.id)
+	// Only terminal failures get a diagnostic. Automatic retries keep the
+	// original payload, while manual retries enqueue a new media job.
+	detail := taskDetail(mediaDiagnostic(cause))
+	_, err := tx.Exec(`UPDATE jobs SET status='failed',finished_at=?,error_message=?,
+		payload=json_patch(payload,json_object('error_detail',nullif(?,''))) WHERE id=?`, stamp, code, detail, j.id)
 	return err
 }

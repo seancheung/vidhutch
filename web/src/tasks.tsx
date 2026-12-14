@@ -160,6 +160,28 @@ function Times({ item }: { item: Job | Scan }) {
   )
 }
 
+function TaskError({ item }: { item: Job | Scan }) {
+  const { t } = useI18n()
+  const message = item.error_message && (
+    <span className="block small warning">{t('error.' + item.error_message)}</span>
+  )
+  if (!item.error_detail) return message
+  return (
+    <details className="group small">
+      <summary className="flex w-fit cursor-pointer flex-wrap items-center gap-x-2 gap-y-1">
+        {message}
+        <span className="accent inline-flex items-center gap-1">
+          <ChevronRight size={14} className="group-open:rotate-90" />
+          {t('errorDetails')}
+        </span>
+      </summary>
+      <pre tabIndex={0} className="mt-2 max-h-64 overflow-auto rounded-lg bg-(--bg) p-3 whitespace-pre-wrap">
+        {item.error_detail}
+      </pre>
+    </details>
+  )
+}
+
 function JobRecord({ job }: { job: Job }) {
   const { t, locale } = useI18n()
   const Icon = jobIcons[job.type]
@@ -213,7 +235,7 @@ function JobRecord({ job }: { job: Job }) {
         {extraction && job.status === 'running' && <p>{t('extractionCancelHint')}</p>}
         {job.mount_path && <small className="muted break-all">{job.mount_path}</small>}
         <Times item={job} />
-        {job.error_message && <div className="small warning">{t('error.' + job.error_message)}</div>}
+        <TaskError item={job} />
       </div>
       <JobAction id={job.id} status={job.status} />
     </article>
@@ -240,7 +262,7 @@ function ScanRecord({ scan }: { scan: Scan }) {
           <ChevronRight size={14} />
         </Link>
         <Times item={scan} />
-        {scan.error_message && <div className="small warning">{t('error.' + scan.error_message)}</div>}
+        <TaskError item={scan} />
         {scan.status === 'awaiting_confirmation' && <ConfirmScan scan={scan} />}
       </div>
       <JobAction id={scan.job_id} status={scan.status} />

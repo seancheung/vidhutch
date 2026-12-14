@@ -16,7 +16,7 @@ CREATE TABLE media_libraries (
         CHECK (json_valid(tag_extraction) AND json_type(tag_extraction) = 'object'),
     thumbnail_mode TEXT NOT NULL DEFAULT 'manual' CHECK (thumbnail_mode IN ('manual','auto','disabled')),
     thumbnail_settings TEXT NOT NULL
-        DEFAULT '{"rows":3,"cols":3,"max_edge":1080,"start_offset":0,"end_offset":0,"format":"jpeg","jpeg_quality":80,"filter_black_frames":true,"deduplicate_similar":false}'
+        DEFAULT '{"rows":3,"cols":3,"max_edge":1080,"start_offset":1,"end_offset":1,"format":"jpeg","jpeg_quality":80,"filter_black_frames":true,"deduplicate_similar":false}'
         CHECK (json_valid(thumbnail_settings) AND json_type(thumbnail_settings) = 'object'),
     created_at  INTEGER NOT NULL,
     updated_at  INTEGER NOT NULL
@@ -188,15 +188,14 @@ CREATE INDEX ix_markers_timeline ON markers(video_id, position_ms, id);
 
 CREATE TABLE marker_thumbnails (
     marker_id    INTEGER PRIMARY KEY REFERENCES markers(id) ON DELETE CASCADE,
-    generated_at INTEGER NOT NULL,
-    data         BLOB NOT NULL CHECK (length(data) > 0)
+    path         TEXT NOT NULL UNIQUE CHECK (length(path) > 0 AND path NOT GLOB '*/*' AND path NOT GLOB '*\*'),
+    generated_at INTEGER NOT NULL
 ) STRICT;
 
 CREATE TABLE thumbnails (
     id              INTEGER PRIMARY KEY AUTOINCREMENT,
     video_id        INTEGER NOT NULL UNIQUE REFERENCES videos(id) ON DELETE CASCADE,
-    path            TEXT NOT NULL UNIQUE CHECK (length(path) > 0 AND path NOT GLOB '/*'
-                                          AND instr('/' || path || '/', '/../') = 0),
+    path            TEXT NOT NULL UNIQUE CHECK (length(path) > 0 AND path NOT GLOB '*/*' AND path NOT GLOB '*\*'),
     width           INTEGER NOT NULL CHECK (width > 0),
     height          INTEGER NOT NULL CHECK (height > 0),
     size_bytes      INTEGER NOT NULL CHECK (size_bytes > 0),
@@ -280,6 +279,6 @@ INSERT INTO settings(key, value) VALUES
     ('transcode.cpu_fallback',            'true'),
     ('hls.segment_duration',              '6');
 
-PRAGMA user_version=16;
+PRAGMA user_version=17;
 COMMIT;
 

@@ -432,6 +432,32 @@ func TestMarkerThumbnailPreferencesAndQueue(t *testing.T) {
 	queued(0)
 }
 
+func TestMarkerThumbnailFileLifecycle(t *testing.T) {
+	a := seededLibrary(t)
+	const edit = "videos/1/markers/1"
+	moved := a.seedMarkerThumbnail(1)
+	deleted := a.seedMarkerThumbnail(5)
+	a.call("PATCH", edit, object{"name": "Renamed"})
+	a.request("PATCH", edit, object{"position_ms": -1}, 400)
+	a.call("DELETE", "libraries/1/thumbnails", nil)
+	if got := a.request("GET", edit+"/thumbnail", nil, 200).Body.String(); got != "marker image" {
+		t.Fatal(got)
+	}
+	a.call("PATCH", edit, object{"position_ms": 250})
+	a.request("GET", edit+"/thumbnail", nil, 404)
+	if _, err := os.Stat(moved); !os.IsNotExist(err) {
+		t.Fatalf("old frame after moving marker: %v", err)
+	}
+	if got := a.get("jobs?type=marker_thumbnail&status=queued")["total"]; got != float64(1) {
+		t.Fatalf("replacement jobs: %v", got)
+	}
+	a.request("GET", "videos/1/markers/5/thumbnail", nil, 200)
+	a.call("DELETE", "videos/1/markers/5", nil)
+	if _, err := os.Stat(deleted); !os.IsNotExist(err) {
+		t.Fatalf("frame after deleting marker: %v", err)
+	}
+}
+
 func TestMarkersAndExternalStarts(t *testing.T) {
 	a := seededLibrary(t)
 	const path = "videos/1/markers"
@@ -515,6 +541,8 @@ func TestOriginalByteRanges(t *testing.T) {
 
 func TestCrossRootRelinkKeepsMetadataAndCounts(t *testing.T) {
 	a := seededLibrary(t)
+	a.seedMarkerThumbnail(1)
+	a.seedMarkerThumbnail(2)
 	a.execSQL("UPDATE media_files SET status='missing' WHERE id=1")
 	old := a.call("PATCH", "videos/1", object{"title": "Keep", "tags": []string{"one", "shared"}, "favorite": false})
 	target := a.call("PATCH", "videos/2", object{"tags": []string{"two", "shared"}})
@@ -529,6 +557,9 @@ func TestCrossRootRelinkKeepsMetadataAndCounts(t *testing.T) {
 		t.Fatal(merged)
 	}
 	a.request("GET", "videos/2", nil, 404)
+	a.request("GET", "videos/2/markers/2/thumbnail", nil, 404)
+	a.request("GET", "videos/1/markers/2/thumbnail", nil, 200)
+	a.request("GET", "videos/1/markers/1/thumbnail", nil, 200)
 	a.checkVideos("root=1", 1, 6)
 	a.checkVideos("root=2", 2, 3, 1)
 	a.checkVideos("library=1&root=2", 3, 6, 3, 1)
@@ -648,6 +679,14 @@ func TestManualScanAndLocalizedMediaRoundTrip(t *testing.T) {
 		if err != nil || img.Header().Get("Content-Type") != "image/jpeg" || max(cfg.Width, cfg.Height) != 160 {
 			t.Fatalf("marker JPEG: %v, %v, %v", cfg, err, img.Header())
 		}
+		files, err := os.ReadDir(a.app.markerThumbs)
+		if err != nil || len(files) != 1 {
+			t.Fatal(files, err)
+		}
+		data, err := os.ReadFile(filepath.Join(a.app.markerThumbs, files[0].Name()))
+		if err != nil || !bytes.Equal(data, img.Body.Bytes()) {
+			t.Fatalf("marker file differs from response: %v", err)
+		}
 		return src, img.Body.Bytes()
 	}
 	src, originalFrame := readMarker()
@@ -677,6 +716,9 @@ func TestManualScanAndLocalizedMediaRoundTrip(t *testing.T) {
 	a.request("GET", next, nil, 200)
 	a.call("DELETE", edit, nil)
 	a.request("GET", next, nil, 404)
+	if files, err := os.ReadDir(a.app.markerThumbs); err != nil || len(files) != 0 {
+		t.Fatal("orphaned marker file", files, err)
+	}
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("original changed")

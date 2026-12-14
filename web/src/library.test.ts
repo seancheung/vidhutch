@@ -14,16 +14,25 @@ import {
   withScope,
 } from './filters'
 import { externalURL, parseTime } from './markers'
-import { clock, defaultThumbnailSettings } from './api'
+import { clock, defaultThumbnailSettings, invalidThumbnailOffsets } from './api'
 
 describe('New library thumbnail settings', () => {
-  it('starts with a 3×3 grid and only the black frame filter enabled', () => {
+  it('starts with a 3×3 grid, one-second offsets and only the black frame filter enabled', () => {
     expect(defaultThumbnailSettings).toMatchObject({
       rows: 3,
       cols: 3,
+      start_offset: 1,
+      end_offset: 1,
       filter_black_frames: true,
       deduplicate_similar: false,
     })
+  })
+  it('allows full-clip sampling for short videos only with the default offset pair', () => {
+    expect(invalidThumbnailOffsets(defaultThumbnailSettings, 2000)).toBe(false)
+    expect(invalidThumbnailOffsets(defaultThumbnailSettings, 40)).toBe(false)
+    const custom = { ...defaultThumbnailSettings, start_offset: 0.5, end_offset: 1.5 }
+    expect(invalidThumbnailOffsets(custom, 2000)).toBe(true)
+    expect(invalidThumbnailOffsets(custom, 2001)).toBe(false)
   })
 })
 
@@ -59,6 +68,14 @@ describe('Keyword search fields', () => {
 })
 
 describe('Library scopes', () => {
+  it('keeps the marker filter with availability, search and pagination', () => {
+    const params = new URLSearchParams('marked=1&available=1&library=4&q=trip&page=2')
+    const request = new URLSearchParams(videoSearch(params))
+    expect(request.get('marked')).toBe('1')
+    expect(request.get('available')).toBe('1')
+    expect(request.get('offset')).toBe('60')
+    expect(withScope(params, { library: [], root: [] }).toString()).toBe('marked=1&available=1&q=trip')
+  })
   it.each(['created', 'modified', 'added'])('keeps %s sorting and its direction across pages', (sort) => {
     for (const order of ['asc', 'desc']) {
       const params = new URLSearchParams({ sort, order, page: '2' })

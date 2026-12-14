@@ -181,6 +181,9 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	if q.Get("favorite") == "1" {
 		from += " AND v.is_favorite=1"
 	}
+	if q.Get("marked") == "1" {
+		from += " AND EXISTS(SELECT 1 FROM markers m WHERE m.video_id=v.id)"
+	}
 	if status := q.Get("status"); status != "" {
 		from += " AND f.status=?"
 		args = append(args, status)

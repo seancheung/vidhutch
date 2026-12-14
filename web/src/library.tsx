@@ -45,6 +45,7 @@ export default function Home() {
   const query = params.get('q') || '',
     favorite = params.get('favorite') === '1',
     available = params.get('available') === '1',
+    marked = params.get('marked') === '1',
     order = orderFrom(params),
     page = pageFrom(params)
   const fields = searchFieldsFrom(params)
@@ -97,12 +98,12 @@ export default function Home() {
   }, [results, page])
   const reset = () => {
     const next = new URLSearchParams(params)
-    for (const key of ['root', 'library', 'page', 'q', 'fields', 'favorite', 'available', 'status'])
+    for (const key of ['root', 'library', 'page', 'q', 'fields', 'favorite', 'available', 'marked', 'status'])
       next.delete(key)
     setDraft('')
     setParams(next)
   }
-  const narrowed = !!(query || favorite || available || params.get('status'))
+  const narrowed = !!(query || favorite || available || marked || params.get('status'))
   const hasFilters = hasScope || narrowed
   const canScan =
     (summary?.eligible ?? roots.filter((folder) => folder.enabled && folder.available).length) > 0
@@ -190,6 +191,15 @@ export default function Home() {
             onClick={() => change('available', available ? '' : '1')}
           >
             <CirclePlay />
+          </Button>
+          <Button
+            aria-label={t('filter.marked')}
+            title={t('filter.marked')}
+            className="icon"
+            aria-pressed={marked}
+            onClick={() => change('marked', marked ? '' : '1')}
+          >
+            <Bookmark fill={marked ? 'currentColor' : 'none'} />
           </Button>
           <div className="segment">
             <Select
@@ -342,20 +352,12 @@ function BrowserRows({ items, view, markerQuery }: { items: Item[]; view: string
               const state = { from: loc.pathname + loc.search }
               return (
                 <article key={v.id} className={list ? 'video-item list-item' : 'video-item'}>
-                  <Link to={'/videos/' + v.id} state={state} aria-label={v.title} className="open-video" />
-                  <div className="poster">
-                    <Thumbnail key={v.thumbnail_url} video={v} preview={preview.show} />
-                    {(!v.enabled || !v.available || v.status !== 'ready') && (
-                      <span className="stamp left">
-                        {t(!v.enabled ? 'off' : !v.available ? 'filter.unavailable' : v.status)}
-                      </span>
-                    )}
-                    <span className="stamp">{clock(v.duration_ms)}</span>
-                  </div>
                   <div className="caption">
-                    <h3 className="truncate" title={v.title}>
-                      {v.title}
-                    </h3>
+                    <Link to={'/videos/' + v.id} state={state} className="open-video">
+                      <h3 className="truncate" title={v.title}>
+                        {v.title}
+                      </h3>
+                    </Link>
                     {list && (
                       <div className="muted truncate" title={pathOf(v)}>
                         {pathOf(v)}
@@ -375,6 +377,15 @@ function BrowserRows({ items, view, markerQuery }: { items: Item[]; view: string
                         </>
                       )}
                     </div>
+                  </div>
+                  <div className="poster">
+                    <Thumbnail key={v.thumbnail_url} video={v} preview={preview.show} />
+                    {(!v.enabled || !v.available || v.status !== 'ready') && (
+                      <span className="stamp left">
+                        {t(!v.enabled ? 'off' : !v.available ? 'filter.unavailable' : v.status)}
+                      </span>
+                    )}
+                    <span className="stamp">{clock(v.duration_ms)}</span>
                   </div>
                   {v.is_favorite && (
                     <Heart size={17} fill="currentColor" className="favorite" aria-label={t('favorited')} />

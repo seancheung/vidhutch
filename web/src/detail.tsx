@@ -24,6 +24,7 @@ import {
   type Library,
   type Settings,
   type ThumbnailSettings,
+  invalidThumbnailOffsets,
   useWrite,
   useData,
   pathOf,
@@ -171,10 +172,7 @@ function ThumbnailForm({
 }: GenerateProps & { initial: ThumbnailSettings }) {
   const { t } = useI18n()
   const { fields, settings, valid } = useThumbnailSettings(initial)
-  const outside =
-    valid &&
-    video.duration_ms != null &&
-    Math.round((settings.start_offset + settings.end_offset) * 1000) >= video.duration_ms
+  const outside = valid && invalidThumbnailOffsets(settings, video.duration_ms)
   return (
     <form
       noValidate
