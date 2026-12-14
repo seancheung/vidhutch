@@ -49,6 +49,8 @@
   "next": "Next page",
   "prev": "Previous page",
   "page": "Page {page} of {pages}",
+  "pageNumber": "Page number",
+  "goToPage": "Go",
   "search": "Search titles, paths, tags and markers",
   "cardSize": "Card size",
   "cardSize.smaller": "Smaller",

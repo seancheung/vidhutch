@@ -319,7 +319,7 @@ export default function Home() {
               fields.includes('markers') ? results.search_terms?.map((term) => term.toLowerCase()) : undefined
             }
           />
-          <Pager page={page} total={results.total} setPage={(n) => change('page', String(n))} />
+          <Pager allowJump page={page} total={results.total} setPage={(n) => change('page', String(n))} />
         </>
       ) : (
         <div className="empty">

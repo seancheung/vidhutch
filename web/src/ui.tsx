@@ -282,11 +282,13 @@ export function Loading() {
   )
 }
 export function Pager({
+  allowJump = false,
   total,
   page,
   setPage,
   limit = 60,
 }: {
+  allowJump?: boolean
   total: number
   page: number
   setPage: (n: number) => void
@@ -295,7 +297,7 @@ export function Pager({
   const { t } = useI18n(),
     pages = Math.ceil(total / limit)
   return pages > 1 || page > 1 ? (
-    <div className="row justify-center pager">
+    <div className="row justify-center pager flex-wrap">
       <Button aria-label={t('prev')} className="icon" disabled={page <= 1} onClick={() => setPage(page - 1)}>
         <ChevronLeft />
       </Button>
@@ -308,6 +310,29 @@ export function Pager({
       >
         <ChevronRight />
       </Button>
+      {allowJump && pages > 2 && (
+        <form
+          key={page}
+          className="row"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const target = Number(new FormData(event.currentTarget).get('page'))
+            if (target !== page) setPage(target)
+          }}
+        >
+          <Input
+            name="page"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={pages}
+            required
+            placeholder={t('pageNumber')}
+            aria-label={t('pageNumber')}
+          />
+          <Button type="submit">{t('goToPage')}</Button>
+        </form>
+      )}
     </div>
   ) : null
 }

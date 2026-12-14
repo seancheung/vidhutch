@@ -917,3 +917,9 @@ main {
   font-size: 13px;
   color: var(--muted);
 }
+.pager .input {
+  width: 7em;
+  padding: 0 6px;
+  text-align: center;
+  font-size: 13px;
+}
