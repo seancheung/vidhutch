@@ -331,6 +331,19 @@ func (s *Server) detail(r *http.Request) (any, error) {
 	return video, nil
 }
 
+// Image totals use catalog data only, so opening Settings never walks the filesystem.
+func (s *Server) statistics(r *http.Request) (any, error) {
+	return one(s.db, `SELECT *,
+		(SELECT count(*) FROM videos) videos,
+		(SELECT count(*) FROM tags) tags,
+		(SELECT count(*) FROM markers) markers
+	FROM (SELECT count(*) libraries, count(cover_path) covers, coalesce(sum(cover_size_bytes),0) cover_bytes,
+		count(cover_path)-count(cover_size_bytes) unknown_covers FROM media_libraries)
+	CROSS JOIN (SELECT count(*) thumbnails, coalesce(sum(size_bytes),0) thumbnail_bytes FROM thumbnails)
+	CROSS JOIN (SELECT count(*) marker_thumbnails, coalesce(sum(size_bytes),0) marker_bytes,
+		count(*)-count(size_bytes) unknown_markers FROM marker_thumbnails)`)
+}
+
 func (s *Server) summary(r *http.Request) (any, error) {
 	v, err := one(s.db, `SELECT
  (SELECT count(*) FROM videos) videos,

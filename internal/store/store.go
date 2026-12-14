@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"fmt"
+	"path/filepath"
 
 	_ "modernc.org/sqlite"
 )
@@ -24,6 +25,8 @@ func Open(path string) (*sql.DB, error) {
 		case 0:
 			_, err = db.Exec(schema)
 		case 17:
+			err = migrateImageSizes(db, filepath.Dir(path))
+		case 18:
 		default:
 			err = fmt.Errorf("unsupported database version %d", version)
 		}

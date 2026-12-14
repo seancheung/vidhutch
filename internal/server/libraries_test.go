@@ -218,6 +218,9 @@ func TestDirectoryPickerAndAtomicLibraryEdits(t *testing.T) {
 	}
 	cover := "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
 	before := a.call("POST", "libraries", object{"name": "Other", "cover": cover})
+	if stats := a.get("statistics"); stats["covers"] != float64(1) || stats["cover_bytes"] != float64(buf.Len()) || stats["libraries"] != float64(2) {
+		t.Fatal(stats)
+	}
 	coverPath := strings.TrimPrefix(before["cover_url"].(string), "/api/")
 	if !bytes.Equal(a.request("GET", coverPath, nil, 200).Body.Bytes(), buf.Bytes()) {
 		t.Fatal("cover changed")
@@ -242,6 +245,9 @@ func TestDirectoryPickerAndAtomicLibraryEdits(t *testing.T) {
 	}
 	a.call("PATCH", "libraries/2", object{"folders": []object{folder(1, "films"), folder(1, "path #1%")}, "cover": ""})
 	a.request("GET", coverPath, nil, 404)
+	if stats := a.get("statistics"); stats["covers"] != float64(0) || stats["cover_bytes"] != float64(0) || stats["unknown_covers"] != float64(0) {
+		t.Fatal(stats)
+	}
 	if files, err := os.ReadDir(app.covers); err != nil || len(files) != 0 || len(a.roots()) != 3 {
 		t.Fatal(files, err, a.roots())
 	}

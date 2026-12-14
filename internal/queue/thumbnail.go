@@ -213,13 +213,13 @@ func (q *Queue) thumbnail(ctx context.Context, j job) error {
 		if p.Marker != 0 {
 			// The marker may have been moved, relinked or deleted while
 			// FFmpeg was running. Never replace a more recent capture.
-			res, err := tx.Exec(`INSERT INTO marker_thumbnails(marker_id,path,generated_at)
-				SELECT m.id,?,? FROM markers m JOIN videos v ON v.id=m.video_id
+			res, err := tx.Exec(`INSERT INTO marker_thumbnails(marker_id,path,generated_at,size_bytes)
+				SELECT m.id,?,?,? FROM markers m JOIN videos v ON v.id=m.video_id
 				JOIN media_files f ON f.id=v.media_file_id
 				WHERE m.id=? AND m.video_id=? AND m.position_ms=?
 					AND f.id=? AND f.source_version=? AND f.status='ready'
 				ON CONFLICT(marker_id) DO NOTHING`,
-				staged.path, now(), p.Marker, p.Video, *p.PositionMS, j.file, j.version)
+				staged.path, now(), staged.size, p.Marker, p.Video, *p.PositionMS, j.file, j.version)
 			if err != nil {
 				return err
 			}

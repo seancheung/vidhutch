@@ -690,6 +690,12 @@ func TestManualScanAndLocalizedMediaRoundTrip(t *testing.T) {
 		return src, img.Body.Bytes()
 	}
 	src, originalFrame := readMarker()
+	stats := a.get("statistics")
+	if stats["videos"] != float64(1) || stats["markers"] != float64(1) || stats["tags"] != float64(1) ||
+		stats["thumbnails"] != float64(1) || stats["thumbnail_bytes"] != float64(picture.Body.Len()) ||
+		stats["marker_thumbnails"] != float64(1) || stats["marker_bytes"] != float64(len(originalFrame)) {
+		t.Fatal(stats)
+	}
 	a.request("GET", strings.Replace(src, "videos/1/", "videos/2/", 1), nil, 404)
 	for _, key := range []string{"home", "roots", "tasks", "settings"} {
 		a.checkVideos("root=1&q="+url.QueryEscape(labels[key]), 1, 1)

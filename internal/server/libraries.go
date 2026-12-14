@@ -129,20 +129,22 @@ func (s *Server) saveLibrary(r *http.Request) (any, error) {
 		f.path = path
 	}
 	var oldCover sql.NullString
+	var coverSize int
 	var thumbnails []thumbnailFile
 	if in.Cover != nil && *in.Cover != "" {
-		path, err := s.saveCover(*in.Cover)
+		path, size, err := s.saveCover(*in.Cover)
 		if err != nil {
 			return nil, err
 		}
 		in.Cover = &path
+		coverSize = size
 	}
 	err = s.write(func(tx *sql.Tx) error {
 		now := time.Now().UnixMilli()
 		if library == 0 {
-			err := tx.QueryRow(`INSERT INTO media_libraries(name,sort_order,cover_path,ignore_patterns,title_rules,thumbnail_mode,created_at,updated_at)
-        VALUES(?,coalesce(?,0),nullif(?,''),coalesce(?,'[]'),coalesce(?,'[]'),coalesce(?,'manual'),?,?) RETURNING id`,
-				in.Name, in.Order, in.Cover, ignore, titles, thumbnailMode, now, now).Scan(&library)
+			err := tx.QueryRow(`INSERT INTO media_libraries(name,sort_order,cover_path,cover_size_bytes,ignore_patterns,title_rules,thumbnail_mode,created_at,updated_at)
+        VALUES(?,coalesce(?,0),nullif(?,''),nullif(?,0),coalesce(?,'[]'),coalesce(?,'[]'),coalesce(?,'manual'),?,?) RETURNING id`,
+				in.Name, in.Order, in.Cover, coverSize, ignore, titles, thumbnailMode, now, now).Scan(&library)
 			if err != nil {
 				return err
 			}
@@ -156,8 +158,9 @@ func (s *Server) saveLibrary(r *http.Request) (any, error) {
 			}
 			if _, err := tx.Exec(`UPDATE media_libraries SET name=coalesce(?,name),sort_order=coalesce(?,sort_order),
         cover_path=nullif(coalesce(?,cover_path),''),ignore_patterns=coalesce(?,ignore_patterns),
+        cover_size_bytes=CASE WHEN ? IS NULL THEN cover_size_bytes ELSE nullif(?,0) END,
         title_rules=coalesce(?,title_rules),thumbnail_mode=coalesce(?,thumbnail_mode),
-        updated_at=max(updated_at+1,?) WHERE id=?`, in.Name, in.Order, in.Cover, ignore, titles, thumbnailMode, now, library); err != nil {
+        updated_at=max(updated_at+1,?) WHERE id=?`, in.Name, in.Order, in.Cover, ignore, in.Cover, coverSize, titles, thumbnailMode, now, library); err != nil {
 				return err
 			}
 		}

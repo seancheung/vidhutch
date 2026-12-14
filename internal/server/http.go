@@ -152,6 +152,7 @@ func (s *Server) routes() {
 		"POST /api/videos/{id}/thumbnail":          s.generateThumbnail,
 		"PUT /api/videos/{id}/thumbnail":           s.uploadThumbnail,
 		"GET /api/settings":                        s.settings,
+		"GET /api/statistics":                      s.statistics,
 		"PATCH /api/settings":                      s.updateSettings,
 	} {
 		s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {

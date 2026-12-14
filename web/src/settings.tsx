@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import {
+  ChartNoAxesColumn,
   Check,
   CircleQuestionMark,
   Cpu,
@@ -21,6 +22,82 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
       <span>{label}</span>
       {children}
     </div>
+  )
+}
+
+interface Statistics {
+  libraries: number
+  videos: number
+  tags: number
+  markers: number
+  thumbnails: number
+  thumbnail_bytes: number
+  marker_thumbnails: number
+  marker_bytes: number
+  covers: number
+  cover_bytes: number
+  unknown_covers: number
+  unknown_markers: number
+}
+
+function StatisticsPanel() {
+  const { t, locale, size } = useI18n()
+  const { data, error, refetch } = useData<Statistics>('/statistics')
+  if (error) return <Problem error={error} retry={refetch} />
+  if (!data) return <Loading />
+  const images = [
+    { label: 'videoImages', count: data.thumbnails, bytes: data.thumbnail_bytes, color: 'var(--accent)' },
+    { label: 'markerImages', count: data.marker_thumbnails, bytes: data.marker_bytes, color: '#75c7bc' },
+    { label: 'libraryCovers', count: data.covers, bytes: data.cover_bytes, color: '#a49bea' },
+  ]
+  const total = images.reduce((sum, image) => sum + image.bytes, 0)
+  const unknown = data.unknown_covers + data.unknown_markers
+  return (
+    <section className="panel tabular-nums">
+      <h2 className="row mb-4">
+        <ChartNoAxesColumn size={19} />
+        {t('statistics')}
+      </h2>
+      <dl className="statistics-counts">
+        {(['libraries', 'videos', 'tags', 'markers'] as const).map((key) => (
+          <div key={key}>
+            <dt className="small muted">{t(key)}</dt>
+            <dd className="text-lg font-semibold">{data[key].toLocaleString(locale)}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-4 flex justify-between border-t border-[var(--border)] pt-4 font-semibold">
+        <span>{t('imageStorage')}</span>
+        <span>{size(total)}</span>
+      </div>
+      <div aria-hidden="true" className="my-3 flex h-2 overflow-hidden rounded-full bg-[var(--border)]">
+        {images.map(({ label, bytes, color }) => (
+          <div key={label} style={{ flexGrow: bytes, backgroundColor: color }} />
+        ))}
+      </div>
+      <table className="w-full text-right">
+        <thead className="small muted">
+          <tr>
+            <th className="text-left font-normal">{t('imageType')}</th>
+            <th className="font-normal">{t('imageCount')}</th>
+            <th className="font-normal">{t('size')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {images.map(({ label, count, bytes, color }) => (
+            <tr key={label}>
+              <th scope="row" className="py-1 text-left font-normal">
+                <span className="mr-2 inline-block size-2 rounded-full" style={{ backgroundColor: color }} />
+                {t(label)}
+              </th>
+              <td>{count.toLocaleString(locale)}</td>
+              <td>{size(bytes)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {unknown > 0 && <p className="small muted mt-2">{t('unknownImageSizes', { count: unknown })}</p>}
+    </section>
   )
 }
 
@@ -186,6 +263,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 </Button>
               </Setting>
             </section>
+            <StatisticsPanel />
           </div>
           <div className="space-y-5 min-w-0">
             <section className="panel">

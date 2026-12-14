@@ -228,6 +228,14 @@ dl > div {
   grid-template-columns: 125px minmax(0, 1fr);
   font-size: 13px;
 }
+.statistics-counts {
+  padding-top: 0;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 12px;
+}
+.statistics-counts > div {
+  display: block;
+}
 dt {
   font-size: 13px;
 }

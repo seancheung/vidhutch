@@ -6,6 +6,7 @@ CREATE TABLE media_libraries (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL CHECK (length(trim(name)) > 0),
     cover_path  TEXT,
+    cover_size_bytes INTEGER CHECK (cover_size_bytes > 0),
     sort_order  INTEGER NOT NULL DEFAULT 0,
     ignore_patterns TEXT NOT NULL DEFAULT '[]'
         CHECK (json_valid(ignore_patterns) AND json_type(ignore_patterns) = 'array'),
@@ -188,6 +189,7 @@ CREATE INDEX ix_markers_timeline ON markers(video_id, position_ms, id);
 
 CREATE TABLE marker_thumbnails (
     marker_id    INTEGER PRIMARY KEY REFERENCES markers(id) ON DELETE CASCADE,
+    size_bytes   INTEGER CHECK (size_bytes > 0),
     path         TEXT NOT NULL UNIQUE CHECK (length(path) > 0 AND path NOT GLOB '*/*' AND path NOT GLOB '*\*'),
     generated_at INTEGER NOT NULL
 ) STRICT;
@@ -279,6 +281,6 @@ INSERT INTO settings(key, value) VALUES
     ('transcode.cpu_fallback',            'true'),
     ('hls.segment_duration',              '6');
 
-PRAGMA user_version=17;
+PRAGMA user_version=18;
 COMMIT;
 

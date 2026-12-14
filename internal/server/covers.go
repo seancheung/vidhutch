@@ -28,21 +28,22 @@ func uploadedImage(data []byte) (image.Config, string, bool) {
 
 // Only generated filenames are written into the catalog. Stage a new cover
 // before the transaction and release the previous file only after commit.
-func (s *Server) saveCover(dataURL string) (string, error) {
+func (s *Server) saveCover(dataURL string) (string, int, error) {
 	const bad = fault("invalid_cover")
 	header, payload, ok := strings.Cut(dataURL, ",")
 	if !ok || header != "data:image/jpeg;base64" && header != "data:image/png;base64" {
-		return "", bad
+		return "", 0, bad
 	}
 	data, err := base64.StdEncoding.DecodeString(payload)
 	if err != nil || len(data) > 4<<20 {
-		return "", bad
+		return "", 0, bad
 	}
 	_, format, ok := uploadedImage(data)
 	if !ok || header != "data:image/"+format+";base64" {
-		return "", bad
+		return "", 0, bad
 	}
-	return imagefile.Write(s.covers, data, format)
+	path, err := imagefile.Write(s.covers, data, format)
+	return path, len(data), err
 }
 
 func (s *Server) removeCover(path string) {
