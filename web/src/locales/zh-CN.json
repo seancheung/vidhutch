@@ -1,6 +1,8 @@
 {
   "native": "简体中文",
   "home": "首页",
+  "collapseSidebar": "收起",
+  "expandSidebar": "展开侧边栏",
   "libraries": "媒体库",
   "roots": "文件夹",
   "tasks": "任务中心",

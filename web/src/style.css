@@ -547,7 +547,8 @@ nav {
   flex: 1 0 auto;
   gap: 6px;
 }
-nav a {
+nav a,
+.sidebar-toggle {
   display: flex;
   align-items: center;
   border-radius: 9px;
@@ -560,7 +561,13 @@ nav svg {
   width: 19px;
   height: 19px;
 }
-nav a:hover {
+.sidebar-toggle {
+  width: 100%;
+  white-space: nowrap;
+  margin-bottom: 6px;
+}
+nav a:hover,
+.sidebar-toggle:hover {
   color: white;
   background: #ffffff07;
 }

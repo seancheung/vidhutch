@@ -249,6 +249,14 @@ dt {
     padding: 0 11px;
   }
 }
+@media (width > 1000px) {
+  .sidebar-collapsed {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+  .sidebar-collapsed aside {
+    padding: 23px 10px;
+  }
+}
 @media (max-width: 1000px) {
   .shell {
     grid-template-columns: 72px minmax(0, 1fr);
@@ -256,14 +264,28 @@ dt {
   aside {
     padding: 23px 10px;
   }
+  .sidebar-toggle {
+    display: none;
+  }
+  .toolbar .search {
+    flex-basis: 100%;
+  }
+}
+@media (width > 660px) {
+  aside {
+    container: sidebar / inline-size;
+  }
+}
+@container sidebar (width < 100px) {
   nav a,
+  .sidebar-toggle,
   .brand,
   .connection {
     padding: 13px 0;
     justify-content: center;
     gap: 0;
   }
-  nav a span,
+  nav span,
   nav b,
   .brand strong,
   .connection span {
@@ -271,9 +293,6 @@ dt {
   }
   .sidebar-end {
     padding-top: 12px;
-  }
-  .toolbar .search {
-    flex-basis: 100%;
   }
 }
 @media (max-width: 660px) {
@@ -304,6 +323,12 @@ dt {
     width: 40px;
     min-height: 40px;
     padding: 5px;
+    justify-content: center;
+  }
+  nav span,
+  nav b,
+  .brand strong {
+    display: none;
   }
   .brand {
     padding: 0;

@@ -2,7 +2,15 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { Clapperboard, FolderClosed, ListChecks, Settings2, Tags as TagsIcon } from 'lucide-react'
+import {
+  Clapperboard,
+  FolderClosed,
+  ListChecks,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings2,
+  Tags as TagsIcon,
+} from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
 import './panels.css'
@@ -17,6 +25,9 @@ const Tasks = lazy(() => import('./tasks'))
 const Settings = lazy(() => import('./settings'))
 function App() {
   const { locale, t } = useI18n()
+  const collapsed = usePrefs((s) => s.sidebarCollapsed)
+  const update = usePrefs((s) => s.update)
+  const toggleLabel = t(collapsed ? 'expandSidebar' : 'collapseSidebar')
   const [online, setOnline] = useState(true)
   const { data } = useSummary()
   const issues = (data?.failed || 0) + (data?.awaiting || 0)
@@ -51,7 +62,7 @@ function App() {
     }
   }, [online])
   return (
-    <div className="shell">
+    <div className={collapsed ? 'shell sidebar-collapsed' : 'shell'}>
       <aside>
         <NavLink className="brand" to="/" end aria-label={t('brand')}>
           <svg viewBox="0 0 36 36" aria-hidden="true">
@@ -85,13 +96,28 @@ function App() {
             </NavLink>
           ))}
           <div className="sidebar-end">
+            <button
+              type="button"
+              className="sidebar-toggle"
+              aria-expanded={!collapsed}
+              aria-label={toggleLabel}
+              title={toggleLabel}
+              onClick={() => update({ sidebarCollapsed: !collapsed })}
+            >
+              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+              <span>{toggleLabel}</span>
+            </button>
             <NavLink to="/settings" end aria-label={t('settings')} title={t('settings')}>
               <Settings2 />
               <span>{t('settings')}</span>
             </NavLink>
           </div>
         </nav>
-        <div className={'connection ' + (online ? '' : 'down')} aria-label={t(online ? 'online' : 'offline')}>
+        <div
+          className={'connection ' + (online ? '' : 'down')}
+          aria-label={t(online ? 'online' : 'offline')}
+          title={t(online ? 'online' : 'offline')}
+        >
           <i />
           <span>{t(online ? 'online' : 'offline')}</span>
         </div>

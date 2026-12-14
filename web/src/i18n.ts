@@ -30,6 +30,7 @@ interface Pref {
   locale: Locale
   view: string
   cardSize: CardSize
+  sidebarCollapsed: boolean
   player: string
   update: (v: Partial<Omit<Pref, 'update'>>) => void
 }
@@ -39,6 +40,7 @@ export const usePrefs = create<Pref>()(
       locale: matchLanguage(globalThis.navigator?.languages || []),
       view: 'grid',
       cardSize: 'medium',
+      sidebarCollapsed: false,
       player: 'mpv',
       update: (v) => set(v),
     }),

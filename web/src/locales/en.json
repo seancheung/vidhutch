@@ -1,6 +1,8 @@
 {
   "native": "English",
   "home": "Home",
+  "collapseSidebar": "Collapse",
+  "expandSidebar": "Expand sidebar",
   "libraries": "Libraries",
   "roots": "Folders",
   "tasks": "Tasks",
