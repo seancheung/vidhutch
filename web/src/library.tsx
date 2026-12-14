@@ -22,21 +22,26 @@ import { type CardSize, usePrefs, useI18n } from './i18n'
 import { type Item, type Page, clock, pathOf, useData, useSummary, useLibraries, useRoots } from './api'
 import { Button, Input, Select, Menu, MenuCheckbox, Loading, Pager, Problem } from './ui'
 import { ScopePicker } from './filters/ScopePicker'
+import { ResolutionFilter } from './filters/ResolutionFilter'
 import { type ThumbnailImage, useThumbnailImage, useThumbnailPreview } from './ThumbnailPreview'
 import {
   orderFrom,
   pageFrom,
+  resolutionFiltersFrom,
   scopeFrom,
   searchFields,
   searchFieldsFrom,
   sortFrom,
   toggleSearchField,
+  withResolutions,
   withScope,
   videoSearch,
   videoSorts,
 } from './filters'
 import artwork from './archive.svg'
 import './filters.css'
+
+type VideoPage = Page<Item> & { search_terms?: string[] }
 
 const cardSizes: Record<CardSize, { columnOffset: number; maxWidth?: number }> = {
   smaller: { columnOffset: 2 },
@@ -73,6 +78,7 @@ export default function Home() {
     order = orderFrom(params),
     page = pageFrom(params)
   const fields = searchFieldsFrom(params)
+  const resolutions = resolutionFiltersFrom(params)
   const customFields = fields.length !== searchFields.length
   const searchLabel = customFields
     ? t('filter.searchIn', {
@@ -100,7 +106,7 @@ export default function Home() {
     })
     if (changed) setParams(next)
   }
-  const videos = useData<Page<Item>>('/videos?' + scope, !invalid)
+  const videos = useData<VideoPage>('/videos?' + scope, !invalid)
   const results = videos.data
   const change = (key: string, val: string, replace = false) => {
     const next = new URLSearchParams(params)
@@ -122,12 +128,23 @@ export default function Home() {
   }, [results, page])
   const reset = () => {
     const next = new URLSearchParams(params)
-    for (const key of ['root', 'library', 'page', 'q', 'fields', 'favorite', 'available', 'marked', 'status'])
+    for (const key of [
+      'root',
+      'library',
+      'page',
+      'q',
+      'fields',
+      'favorite',
+      'available',
+      'marked',
+      'resolution',
+      'status',
+    ])
       next.delete(key)
     setDraft('')
     setParams(next)
   }
-  const narrowed = !!(query || favorite || available || marked || params.get('status'))
+  const narrowed = !!(query || favorite || available || marked || resolutions.length || params.get('status'))
   const hasFilters = hasScope || narrowed
   const canScan =
     (summary?.eligible ?? roots.filter((folder) => folder.enabled && folder.available).length) > 0
@@ -225,6 +242,10 @@ export default function Home() {
           >
             <Bookmark fill={marked ? 'currentColor' : 'none'} />
           </Button>
+          <ResolutionFilter
+            selected={resolutions}
+            onChange={(bands) => setParams(withResolutions(params, bands))}
+          />
           <div className="segment">
             <Select
               label={t('sort')}
@@ -294,7 +315,9 @@ export default function Home() {
             view={view}
             cardSize={cardSize}
             items={results.items}
-            markerQuery={fields.includes('markers') ? query.trim().toLowerCase() : ''}
+            markerTerms={
+              fields.includes('markers') ? results.search_terms?.map((term) => term.toLowerCase()) : undefined
+            }
           />
           <Pager page={page} total={results.total} setPage={(n) => change('page', String(n))} />
         </>
@@ -325,12 +348,12 @@ function BrowserRows({
   items,
   view,
   cardSize,
-  markerQuery,
+  markerTerms,
 }: {
   items: Item[]
   view: string
   cardSize: CardSize
-  markerQuery: string
+  markerTerms?: string[]
 }) {
   const { t, size } = useI18n()
   const scroll = useRef<HTMLDivElement>(null)
@@ -397,35 +420,50 @@ function BrowserRows({
             }}
           >
             {items.slice(row.index * cols, (row.index + 1) * cols).map((v) => {
-              const mark = markerQuery && v.markers.find((m) => m.name.toLowerCase().includes(markerQuery))
+              const mark =
+                markerTerms &&
+                v.markers.find((m) => {
+                  const name = m.name.toLowerCase()
+                  return markerTerms.some((term) => name.includes(term))
+                })
               const state = { from: loc.pathname + loc.search }
+              const tags = v.tags.join(' · ')
               return (
                 <article key={v.id} className={list ? 'video-item list-item' : 'video-item'}>
                   <div className="caption">
-                    <Link to={'/videos/' + v.id} state={state} className="open-video">
+                    <Link to={'/videos/' + v.id} state={state} className="open-video" aria-label={v.title}>
                       <h3 className="truncate" title={v.title}>
                         {v.title}
                       </h3>
+                      {list && (
+                        <div className="muted truncate" title={pathOf(v)}>
+                          {pathOf(v)}
+                        </div>
+                      )}
+                      {!mark && (
+                        <div className="meta">
+                          {v.width && v.height ? (
+                            <span>
+                              {list ? v.width + ' × ' + v.height : Math.min(v.width, v.height) + 'p'}
+                            </span>
+                          ) : null}
+                          <span>{size(v.size_bytes)}</span>
+                          {tags && (
+                            <span className="truncate" title={tags}>
+                              {tags}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </Link>
-                    {list && (
-                      <div className="muted truncate" title={pathOf(v)}>
-                        {pathOf(v)}
-                      </div>
-                    )}
-                    <div className="meta">
-                      {mark ? (
+                    {mark && (
+                      <div className="meta">
                         <Link to={`/videos/${v.id}?marker=${mark.id}`} state={state} className="hit">
                           <Bookmark size={13} />
                           {clock(mark.position_ms, true)} · {mark.name}
                         </Link>
-                      ) : (
-                        <>
-                          {v.height && <span>{list ? v.width + ' × ' + v.height : v.height + 'p'}</span>}
-                          <span>{size(v.size_bytes)}</span>
-                          <span className="truncate">{v.tags.join(' · ')}</span>
-                        </>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                   <div className="poster">
                     <Thumbnail key={v.thumbnail_url} video={v} preview={preview.show} />

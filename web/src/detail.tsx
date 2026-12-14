@@ -31,6 +31,7 @@ import {
   clock,
 } from './api'
 import { useI18n, usePrefs } from './i18n'
+import { tagSearchURL } from './filters'
 import { Button, Menu, MenuAction, Input, Modal, Favorite, Actions, Loading, Problem, Switch } from './ui'
 import { VideoPlayer, type PlayerHandle } from './player'
 import { type Intent, parseTime, externalURL } from './markers'
@@ -706,7 +707,7 @@ function DetailContent({
         <div className="row flex-wrap">
           <h2>{t('metadata')}</h2>
           {v.tags.map((tag) => (
-            <Link to={'/?q=' + encodeURIComponent(tag)} className="badge" key={tag}>
+            <Link to={tagSearchURL(tag)} className="badge hover:underline" key={tag}>
               {tag}
             </Link>
           ))}

@@ -13,6 +13,7 @@ import {
 import { useDeleteMissing } from './libraries/DeleteMissing'
 import { clock, pathOf, joinPath, useData, useRoots, useWrite, type Page, type Item, type Scan } from './api'
 import { useI18n } from './i18n'
+import { searchPhrase } from './filters'
 import { Actions, Button, Input, Loading, Modal, Pager, Problem, Select } from './ui'
 
 export function ScanInfo({ scan }: { scan: Scan }) {
@@ -227,7 +228,7 @@ function Relink({ video }: { video: Item }) {
   const matches = mode === 'relinkMatches'
   const search = matches
     ? '/videos/' + original.id + '/relink-candidates?'
-    : '/videos?available=1&q=' + encodeURIComponent(q) + '&'
+    : '/videos?available=1&q=' + encodeURIComponent(searchPhrase(q.trim())) + '&'
   const candidates = useData<Page<Item>>(
     search + 'limit=8&offset=' + (page - 1) * 8,
     open && !next && mode !== 'browseFiles',

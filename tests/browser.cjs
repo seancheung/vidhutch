@@ -829,6 +829,35 @@ async function run() {
   }
   let order = 'desc'
   await checkSort('added', order)
+  const resolutionFilter = role('button', en['filter.resolution'])
+  const band = (value) => role('menuitemcheckbox', en['filter.resolution.' + value])
+  const resolutionParam = () => new URL(page.url()).searchParams.get('resolution')
+  await resolutionFilter.click()
+  await band('1080').waitFor()
+  const bands = ['2160', '1440', '1080', '720', '480', 'below480', 'unknown']
+  assert.deepEqual(
+    await page.getByRole('menuitemcheckbox').allTextContents(),
+    bands.map((value) => en['filter.resolution.' + value]),
+  )
+  await band('1080').click()
+  await page.getByText(en.noneFound, { exact: true }).waitFor()
+  assert.equal(await band('1080').getAttribute('aria-checked'), 'true')
+  // The test clips are 320 × 180. Adding their band restores them without closing the menu.
+  await band('below480').click()
+  await total(18)
+  await page.keyboard.press('Escape')
+  assert.equal(resolutionParam(), '1080,below480')
+  await page.reload()
+  await total(18)
+  assert.equal(await resolutionFilter.getAttribute('aria-pressed'), 'true')
+  assert.equal(await resolutionFilter.textContent(), '2')
+  await resolutionFilter.click()
+  await band('below480').click()
+  await page.getByText(en.noneFound, { exact: true }).waitFor()
+  await role('menuitem', en['filter.reset']).click()
+  await total(18)
+  assert.equal(resolutionParam(), null)
+  assert.equal(await resolutionFilter.getAttribute('aria-pressed'), 'false')
   const cardSize = role('combobox', en.cardSize)
   assert.equal(await sort.locator(':scope > svg:first-child').count(), 0)
   await cardSize.locator(':scope > svg.lucide-scaling:first-child').waitFor()
@@ -902,11 +931,15 @@ async function run() {
   await checkCardTitle()
   const markedOnly = role('button', en['filter.marked'])
   assert.equal(await markedOnly.getAttribute('aria-pressed'), 'false')
+  await resolutionFilter.click()
+  await band('below480').click()
+  await page.keyboard.press('Escape')
   await markedOnly.click()
   await page.getByText(en.noneFound, { exact: true }).waitFor()
   await click(en.clearFilters, page.locator('.empty'))
   await total(18)
   assert.equal(await markedOnly.getAttribute('aria-pressed'), 'false')
+  assert.equal(resolutionParam(), null)
   for (const key of ['created', 'modified', 'added']) {
     await sort.click()
     await role('option', en[key]).click()
@@ -944,7 +977,27 @@ async function run() {
   }
   await setTags(first, [...selected, shared])
   await setTags(second, [...candidates, shared])
-  await page.goto(base + '/videos/' + first.id)
+  const checkTagLink = async (name, query) => {
+    const previous = page.url()
+    await role('link', name).click()
+    await page.waitForURL(
+      (url) =>
+        url.pathname === '/' &&
+        url.searchParams.get('q') === query &&
+        url.searchParams.get('fields') === 'tags',
+    )
+    await total(2)
+    await page.goBack()
+    await page.waitForURL(previous)
+  }
+  await page.goto(base + '/?q=' + shared + '&fields=tags')
+  const cardTags = page.locator(`.open-video[href="/videos/${first.id}"] .meta .truncate`)
+  await cardTags.hover()
+  assert.ok(await cardTags.evaluate((el) => el.scrollWidth > el.clientWidth))
+  assert.equal(await cardTags.getAttribute('title'), [...selected, shared].sort().join(' · '))
+  await cardTags.click()
+  await page.waitForURL(base + '/videos/' + first.id)
+  await checkTagLink(shared, shared)
   await videoAction(en.editVideo)
   const editor = role('dialog', en.editVideo)
   const suggestions = editor.locator('button.ghost.small')
@@ -1007,6 +1060,7 @@ async function run() {
   await click(en.save, rename)
   await rename.waitFor({ state: 'hidden' })
   await checkTags(renamed)
+  await checkTagLink(renamed, `"${renamed}"`)
   const removeTag = role('dialog', en.deleteTag)
   const deleteTag = en.deleteTagNamed.replace('{name}', renamed)
   await click(deleteTag)
@@ -1432,8 +1486,15 @@ async function run() {
   await markedOnly.click()
   await click(en['filter.available'])
   await total(18)
-  await page.getByLabel(en.search).fill(zh.name)
-  await page.waitForURL(/q=/)
+  const searchVideos = async (query) => {
+    await page.getByLabel(en.search).fill(query)
+    await page.waitForURL((url) => url.searchParams.get('q') === query)
+  }
+  await searchVideos(`"${zh.markers} ${zh.name}"`)
+  await page.getByText(en.noneFound, { exact: true }).waitFor()
+  await searchVideos(`${zh.markers} "${zh.name}"`)
+  await page.locator(`.hit[href^="/videos/${original.id}?marker="]`).waitFor()
+  await searchVideos(zh.name)
   await page.locator('.hit').first().waitFor()
   const searchFields = role('button', en['filter.searchFields'])
   const field = (label) => role('menuitemcheckbox', label)
@@ -1796,6 +1857,12 @@ async function run() {
   await role('button', zh['filter.scope'], scopeBar).waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   await img('mobile')
+  await click(zh['filter.resolution'])
+  await role('menuitemcheckbox', zh['filter.resolution.2160']).click()
+  await page.getByText(zh.noneFound, { exact: true }).waitFor()
+  assert.equal(resolutionParam(), '2160')
+  await role('menuitem', zh['filter.reset']).click()
+  await page.waitForURL((url) => !url.searchParams.has('resolution'))
   await click(zh['filter.scope'], scopeBar)
   const mobileScope = role('dialog', zh['filter.scope'])
   await role('checkbox', travel.name, mobileScope).click()

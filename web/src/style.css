@@ -763,8 +763,6 @@ main {
 }
 .open-video {
   display: block;
-  width: fit-content;
-  max-width: 100%;
 }
 .open-video:focus-visible {
   outline: none;
@@ -776,6 +774,11 @@ main {
   z-index: 1;
 }
 .open-video h3 {
+  width: fit-content;
+  max-width: 100%;
+}
+.open-video h3,
+.open-video .meta [title] {
   position: relative;
   z-index: 2;
 }

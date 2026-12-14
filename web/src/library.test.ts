@@ -3,14 +3,18 @@ import { messages, matchLanguage, translate } from './i18n'
 import {
   catalog,
   orderFrom,
+  resolutionBands,
+  resolutionFiltersFrom,
   scanBody,
   scopeFrom,
   scopeState,
   searchCatalog,
   searchFieldsFrom,
   sortFrom,
+  tagSearchURL,
   toggleSearchField,
   videoSearch,
+  withResolutions,
   withScope,
 } from './filters'
 import { externalURL, parseTime } from './markers'
@@ -36,7 +40,46 @@ describe('New library thumbnail settings', () => {
   })
 })
 
+describe('Resolution filters', () => {
+  it('keeps valid bands in display order and normalizes equivalent server queries', () => {
+    const params = new URLSearchParams('resolution=720,unknown,1080,720&resolution=4320,below480&page=3')
+    expect(resolutionFiltersFrom(params)).toEqual(['1080', '720', 'below480', 'unknown'])
+    const canonical = new URLSearchParams('resolution=1080,720,below480,unknown&page=3')
+    expect(videoSearch(params)).toBe(videoSearch(canonical))
+    const request = new URLSearchParams(videoSearch(params))
+    expect(request.getAll('resolution')).toEqual(['1080,720,below480,unknown'])
+    expect(request.get('offset')).toBe('120')
+  })
+
+  it('resets only pagination when selecting or clearing bands', () => {
+    const base = 'root=2&q=film&fields=tags&marked=1&sort=resolution&order=asc&view=list'
+    const original = new URLSearchParams(base + '&page=4')
+    const selected = withResolutions(original, ['480', '2160', '1440', '480'])
+    expect(selected.get('resolution')).toBe('2160,1440,480')
+    expect(selected.has('page')).toBe(false)
+    expect(original.toString()).toBe(base + '&page=4')
+    expect(withResolutions(selected, []).toString()).toBe(base)
+    expect(resolutionFiltersFrom(withResolutions(original, resolutionBands))).toEqual(resolutionBands)
+  })
+
+  it('omits the filter when no valid band is selected', () => {
+    for (const query of ['', 'resolution=', 'resolution=4320,invalid']) {
+      const params = new URLSearchParams(query)
+      expect(resolutionFiltersFrom(params)).toEqual([])
+      expect(new URLSearchParams(videoSearch(params)).has('resolution')).toBe(false)
+    }
+  })
+})
+
 describe('Keyword search fields', () => {
+  it('opens each tag as a single search term scoped to tags', () => {
+    expect(tagSearchURL('Hiking')).toBe('/?q=Hiking&fields=tags')
+    const params = new URL(tagSearchURL('夏天 "A&B" + #1'), 'http://localhost').searchParams
+    expect(params.get('q')).toBe('"夏天 ""A&B"" + #1"')
+    expect(searchFieldsFrom(params)).toEqual(['tags'])
+    expect(new URLSearchParams(videoSearch(params)).get('fields')).toBe('tags')
+  })
+
   it('defaults to all fields and never allows an empty selection', () => {
     for (const value of ['', 'fields=', 'fields=unknown']) {
       expect(searchFieldsFrom(new URLSearchParams(value))).toEqual(['title', 'path', 'tags', 'markers'])

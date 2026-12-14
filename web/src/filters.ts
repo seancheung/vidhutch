@@ -43,8 +43,39 @@ export function orderFrom(input: URLSearchParams) {
   return input.get('order') === 'asc' ? 'asc' : 'desc'
 }
 
+export const resolutionBands = ['2160', '1440', '1080', '720', '480', 'below480', 'unknown'] as const
+export type ResolutionBand = (typeof resolutionBands)[number]
+
+export function resolutionFiltersFrom(params: URLSearchParams): ResolutionBand[] {
+  const requested = params.getAll('resolution').flatMap((value) => value.split(','))
+  return resolutionBands.filter((band) => requested.includes(band))
+}
+
+function setResolutions(params: URLSearchParams, values: readonly ResolutionBand[]) {
+  if (values.length) params.set('resolution', values.join(','))
+  else params.delete('resolution')
+}
+
+export function withResolutions(params: URLSearchParams, values: readonly ResolutionBand[]) {
+  const next = new URLSearchParams(params)
+  next.delete('page')
+  setResolutions(
+    next,
+    resolutionBands.filter((band) => values.includes(band)),
+  )
+  return next
+}
+
 export const searchFields = ['title', 'path', 'tags', 'markers'] as const
 export type SearchField = (typeof searchFields)[number]
+
+export function searchPhrase(value: string) {
+  return /[\s"]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+}
+
+export function tagSearchURL(tag: string) {
+  return '/?' + new URLSearchParams({ q: searchPhrase(tag), fields: 'tags' })
+}
 
 export function searchFieldsFrom(params: URLSearchParams): readonly SearchField[] {
   const requested = params.get('fields')?.split(',')
@@ -67,6 +98,7 @@ export function videoSearch(input: URLSearchParams) {
   const next = withScope(input, { library: input.getAll('library'), root: input.getAll('root') })
   next.delete('view')
   next.delete('limit')
+  setResolutions(next, resolutionFiltersFrom(input))
   const fields = searchFieldsFrom(input)
   if (fields.length === searchFields.length || !input.get('q')?.trim()) next.delete('fields')
   else next.set('fields', fields.join(','))

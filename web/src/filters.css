@@ -28,6 +28,38 @@
 .scope-tools {
   gap: inherit;
 }
+.resolution-filter {
+  position: relative;
+}
+.resolution-filter > span {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  width: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  box-shadow: 0 0 0 2px var(--bg);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 16px;
+}
+.resolution-menu .multi {
+  min-width: 176px;
+}
+.resolution-menu > .row {
+  justify-content: space-between;
+  padding-left: 12px;
+  font-size: 13px;
+}
+.resolution-menu .row .option {
+  color: var(--accent);
+}
+.resolution-menu .option[data-disabled] {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
+}
 .scope-tools .card-size {
   min-width: 128px;
 }
@@ -272,7 +304,7 @@
 .library .empty > a.accent:hover {
   text-decoration: underline;
 }
-@media (max-width: 1200px) {
+@media (max-width: 1260px) {
   .library > .toolbar {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -280,7 +312,7 @@
     grid-column: 1 / -1;
   }
 }
-@media (760px < width <= 900px) {
+@media (760px < width <= 1100px) {
   .library > .toolbar:has(.card-size) {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -314,15 +346,33 @@
     margin-right: auto;
   }
 }
-@media (max-width: 390px) {
+@media (max-width: 440px) {
   .scope-tools {
     gap: 4px;
   }
   .scope-tools .icon {
-    width: 33px;
+    width: 32px;
+  }
+  .resolution-filter > span {
+    right: -1px;
   }
   .scope-tools .select {
+    flex: 1;
+    min-width: 0;
     gap: 4px;
-    padding-inline: 6px;
+    padding-inline: 5px;
+  }
+  .scope-tools .segment:has(.select) {
+    flex: 1;
+    min-width: 112px;
+  }
+  .scope-tools .select > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 359px) {
+  .scope-tools > .icon {
+    flex: 1 0 20%;
   }
 }

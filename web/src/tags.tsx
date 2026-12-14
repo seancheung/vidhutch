@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Pencil, Search, Tag, Tags as TagsIcon, Trash2, X } from 'lucide-react'
 import { type Page, useData, useWrite } from './api'
-import { pageFrom } from './filters'
+import { pageFrom, tagSearchURL } from './filters'
 import { useI18n } from './i18n'
 import { Actions, Button, Input, Loading, Modal, Pager, Problem } from './ui'
 
@@ -123,10 +123,10 @@ export default function Tags() {
           <div className="panel tag-list">
             {data.items.map((tag) => (
               <article key={tag.id} className="record tag-record">
-                <div className="row min-w-0">
+                <Link to={tagSearchURL(tag.name)} className="row min-w-0 justify-self-start hover:underline">
                   <Tag className="accent" />
                   <strong>{tag.name}</strong>
-                </div>
+                </Link>
                 <span className="muted tabular-nums">{t('total', { count: tag.video_count })}</span>
                 <div className="row">
                   {(['renameTag', 'deleteTag'] as const).map((mode) => (

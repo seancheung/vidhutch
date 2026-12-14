@@ -78,7 +78,7 @@ func (s *Server) write(f func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-func (s *Server) page(r *http.Request, fields, from, order string, args ...any) (any, error) {
+func (s *Server) page(r *http.Request, fields, from, order string, args ...any) (object, error) {
 	offset, limit := number(r.URL.Query().Get("offset")), number(r.URL.Query().Get("limit"))
 	if limit == 0 || limit > 200 {
 		limit = 60
@@ -111,8 +111,37 @@ const fields = `v.id,v.media_file_id,v.title,v.is_favorite bool_is_favorite,v.up
     ORDER BY m.position_ms,m.id) FROM markers m LEFT JOIN marker_thumbnails mt ON mt.marker_id=m.id
     WHERE m.video_id=v.id) json_markers`
 
-// Each predicate binds the same literal search term once. The path option
-// covers both the filename and the full path under the library folder.
+// Keep spaces inside quotes, including while the user is typing a phrase
+// and hasn't entered its closing quote yet.
+func videoSearchTerms(query string) []string {
+	var terms []string
+	for query != "" {
+		plain, quoted, found := strings.Cut(query, `"`)
+		terms = append(terms, strings.Fields(plain)...)
+		if !found {
+			break
+		}
+		// Tag links escape a literal double quote by doubling it.
+		var phrase strings.Builder
+		for {
+			part, rest, _ := strings.Cut(quoted, `"`)
+			phrase.WriteString(part)
+			if !strings.HasPrefix(rest, `"`) {
+				query = rest
+				break
+			}
+			phrase.WriteByte('"')
+			quoted = rest[1:]
+		}
+		if strings.TrimSpace(phrase.String()) != "" {
+			terms = append(terms, phrase.String())
+		}
+	}
+	return terms
+}
+
+// Each term can match any selected field. The path option covers both
+// the filename and the full path under the library folder.
 func videoSearchPredicates(values []string) ([]string, error) {
 	selected := "title,path,tags,markers"
 	if len(values) > 1 {
@@ -130,21 +159,33 @@ func videoSearchPredicates(values []string) ([]string, error) {
 		seen[field] = true
 		switch field {
 		case "title":
-			predicates = append(predicates, "instr(lower(v.title),lower(?))")
+			predicates = append(predicates, "instr(lower(v.title),lower(term.value))")
 		case "path":
 			// Relative paths use / even when the UI displays a Windows path.
 			predicates = append(predicates, `instr(lower(rtrim(replace(r.path,'\','/'),'/')||'/'||f.relative_path),
-				lower(replace(?,'\','/')))`)
+				lower(replace(term.value,'\','/')))`)
 		case "tags":
 			predicates = append(predicates, `EXISTS(SELECT 1 FROM tags g JOIN video_tags vt ON vt.tag_id=g.id
-				WHERE vt.video_id=v.id AND instr(lower(g.name),lower(?)))`)
+				WHERE vt.video_id=v.id AND instr(lower(g.name),lower(term.value)))`)
 		case "markers":
-			predicates = append(predicates, `EXISTS(SELECT 1 FROM markers m WHERE m.video_id=v.id AND instr(lower(m.name),lower(?)))`)
+			predicates = append(predicates, `EXISTS(SELECT 1 FROM markers m WHERE m.video_id=v.id AND instr(lower(m.name),lower(term.value)))`)
 		default:
 			return nil, invalid
 		}
 	}
 	return predicates, nil
+}
+
+// Use the shorter side for both orientations. The schema requires width
+// and height to be either both positive or both NULL.
+var resolutionBands = map[string]string{
+	"2160":     "min(f.width,f.height)>=2160",
+	"1440":     "min(f.width,f.height) BETWEEN 1440 AND 2159",
+	"1080":     "min(f.width,f.height) BETWEEN 1080 AND 1439",
+	"720":      "min(f.width,f.height) BETWEEN 720 AND 1079",
+	"480":      "min(f.width,f.height) BETWEEN 480 AND 719",
+	"below480": "min(f.width,f.height) BETWEEN 1 AND 479",
+	"unknown":  "f.width IS NULL",
 }
 
 func (s *Server) videos(r *http.Request) (any, error) {
@@ -172,17 +213,38 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	}
 	from := videoFrom + " WHERE 1"
 	var args []any
-	if term := strings.TrimSpace(q.Get("q")); term != "" {
-		from += " AND (" + strings.Join(predicates, " OR ") + ")"
-		for range predicates {
-			args = append(args, term)
+	terms := videoSearchTerms(q.Get("q"))
+	if len(terms) > 0 {
+		encoded, err := json.Marshal(terms)
+		if err != nil {
+			return nil, err
 		}
+		// Exclude a video if any term misses all selected fields. Keep the
+		// SQL and parameter count fixed regardless of the number of terms.
+		from += " AND NOT EXISTS (SELECT 1 FROM json_each(?) term WHERE NOT (" + strings.Join(predicates, " OR ") + "))"
+		args = append(args, string(encoded))
 	}
 	if q.Get("favorite") == "1" {
 		from += " AND v.is_favorite=1"
 	}
 	if q.Get("marked") == "1" {
 		from += " AND EXISTS(SELECT 1 FROM markers m WHERE m.video_id=v.id)"
+	}
+	if values := q["resolution"]; len(values) > 0 {
+		if len(values) != 1 {
+			return nil, invalid
+		}
+		var bands []string
+		for value := range strings.SplitSeq(values[0], ",") {
+			condition, ok := resolutionBands[value]
+			if !ok {
+				return nil, invalid
+			}
+			if !slices.Contains(bands, condition) {
+				bands = append(bands, condition)
+			}
+		}
+		from += " AND (" + strings.Join(bands, " OR ") + ")"
 	}
 	if status := q.Get("status"); status != "" {
 		from += " AND f.status=?"
@@ -212,10 +274,15 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	if len(scope) > 0 {
 		from += " AND (" + strings.Join(scope, " OR ") + ")"
 	}
-	return s.videoPage(r, from, fmt.Sprintf("%s %s NULLS LAST,v.id", sort, order), args, q.Get("available") == "1", 0)
+	result, err := s.videoPage(r, from, fmt.Sprintf("%s %s NULLS LAST,v.id", sort, order), args, q.Get("available") == "1", 0)
+	if err == nil && len(terms) > 0 {
+		// The home page uses the same phrases to link matching markers.
+		result["search_terms"] = terms
+	}
+	return result, err
 }
 
-func (s *Server) videoPage(r *http.Request, from, order string, args []any, availableOnly bool, library int64) (any, error) {
+func (s *Server) videoPage(r *http.Request, from, order string, args []any, availableOnly bool, library int64) (object, error) {
 	available := map[int64]bool{}
 	if availableOnly {
 		folders, err := list(s.db, "SELECT id,path FROM media_roots WHERE enabled=1 AND (?=0 OR library_id=?)", library, library)
@@ -240,7 +307,7 @@ func (s *Server) videoPage(r *http.Request, from, order string, args []any, avai
 	if err != nil {
 		return nil, err
 	}
-	for _, item := range result.(object)["items"].([]object) {
+	for _, item := range result["items"].([]object) {
 		root := item["media_root_id"].(int64)
 		if _, ok := available[root]; !ok {
 			available[root] = s.allowedFolder(item["mount_path"].(string))
