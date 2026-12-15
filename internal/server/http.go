@@ -32,16 +32,17 @@ type Options struct {
 }
 
 type Server struct {
-	db           *sql.DB
-	mux          *http.ServeMux
-	player       *playback.Manager
-	queue        *queue.Queue
-	mounts       []string
-	covers       string
-	thumbs       string
-	markerThumbs string
-	cancel       context.CancelFunc
-	changes      changeLog
+	db            *sql.DB
+	mux           *http.ServeMux
+	player        *playback.Manager
+	queue         *queue.Queue
+	mounts        []string
+	covers        string
+	thumbs        string
+	markerThumbs  string
+	cancel        context.CancelFunc
+	changes       changeLog
+	duplicateRead sync.Mutex
 }
 
 func New(opt Options) (*Server, error) {
@@ -96,6 +97,7 @@ func (s *Server) Close() {
 func (s *Server) routes() {
 	s.player.Register(s.mux)
 	s.mux.HandleFunc("GET /api/events", s.events)
+	s.mux.HandleFunc("POST /api/duplicates/{id}/verify", s.verifyDuplicate)
 	s.mux.HandleFunc("GET /api/videos/{id}/file", s.file)
 	s.mux.HandleFunc("GET /api/videos/{id}/thumbnail", s.thumbnail)
 	s.mux.HandleFunc("GET /api/videos/{id}/markers/{marker}/thumbnail", s.markerThumbnail)
@@ -103,6 +105,18 @@ func (s *Server) routes() {
 	for pattern, h := range map[string]handler{
 		"GET /api/health":                          func(r *http.Request) (any, error) { return object{"ok": true}, nil },
 		"GET /api/videos":                          s.videos,
+		"POST /api/videos/bulk-edit":               s.bulkEdit,
+		"GET /api/video-codecs":                    s.videoCodecs,
+		"GET /api/duplicates":                      s.duplicates,
+		"GET /api/collections":                     s.collections,
+		"POST /api/collections":                    s.writeCollection,
+		"PATCH /api/collections/{id}":              s.writeCollection,
+		"DELETE /api/collections/{id}":             s.writeCollection,
+		"GET /api/markers":                         s.browseMarkers,
+		"GET /api/tags/{id}/merge":                 s.previewTagMerge,
+		"POST /api/tags/{id}/merge":                s.mergeTag,
+		"GET /api/libraries/{id}/relink":           s.previewRelink,
+		"POST /api/libraries/{id}/relink":          s.bulkRelink,
 		"GET /api/videos/{id}":                     s.detail,
 		"PATCH /api/videos/{id}":                   s.edit,
 		"DELETE /api/videos/{id}":                  s.deleteMissing,
@@ -197,7 +211,7 @@ func (s *Server) routes() {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFileFS(w, r, static, "index.html")
 	}
-	for _, p := range []string{"/{$}", "/libraries", "/tags", "/videos/{id}", "/tasks", "/settings"} {
+	for _, p := range []string{"/{$}", "/libraries", "/tags", "/markers", "/duplicates", "/videos/{id}", "/tasks", "/settings"} {
 		s.mux.HandleFunc("GET "+p, page)
 	}
 }

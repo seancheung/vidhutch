@@ -41,26 +41,14 @@ import { LauncherHelp } from './LauncherHelp'
 import FilenameChanges from './libraries/FilenameChanges'
 import { useThumbnailSettings } from './ThumbnailFields'
 import { useThumbnailImage, useThumbnailPreview } from './ThumbnailPreview'
-
-const suggestionLimit = 5
-// Match the ASCII case folding of the database's NOCASE tag names.
-const tagKey = (name: string) => name.replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+import { useTagInput } from './TagInput'
 
 function Editor({ video, close }: { video: Video; close: () => void }) {
   const { t } = useI18n()
   const [snapshot] = useState(video)
-  const [title, setTitle] = useState(video.title),
-    [tags, setTags] = useState(video.tags),
-    [input, type] = useState('')
-  const selected = new Set(tags.map(tagKey))
-  const query = new URLSearchParams({ q: input.trim(), limit: String(selected.size + suggestionLimit) })
-  const suggestions = useData<{ id: number; name: string }[]>('/tags?' + query)
+  const [title, setTitle] = useState(video.title)
+  const { tags, fields } = useTagInput(video.tags)
   const edit = useWrite(close)
-  const withTag = (name: string) => (name && !selected.has(tagKey(name)) ? [...tags, name] : tags)
-  const add = (v: string) => {
-    setTags(withTag(v.trim()))
-    type('')
-  }
   return (
     <form
       onSubmit={(e) => {
@@ -72,7 +60,7 @@ function Editor({ video, close }: { video: Video; close: () => void }) {
             revision: snapshot.updated_at,
             version: snapshot.source_version,
             title,
-            tags: withTag(input.trim()),
+            tags,
           },
         })
       }}
@@ -83,52 +71,7 @@ function Editor({ video, close }: { video: Video; close: () => void }) {
           <Input value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <p>{pathOf(snapshot)}</p>
-        <label>
-          {t('tags')}
-          <Input
-            placeholder={t('tagHelp')}
-            value={input}
-            onChange={(e) => type(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                add(input)
-              }
-            }}
-          />
-        </label>
-        <div className="row flex-wrap">
-          {input.trim() && (
-            <Button className="chip" onClick={() => add(input)}>
-              <Plus />
-              {t('addTag')}
-            </Button>
-          )}
-          {tags.map((v) => (
-            <Button key={v} className="chip" onClick={() => setTags(tags.filter((x) => x !== v))}>
-              {v}
-              <X />
-            </Button>
-          ))}
-        </div>
-        <div className="row flex-wrap mt-3">
-          {suggestions.data
-            ?.filter((item) => !selected.has(tagKey(item.name)))
-            .slice(0, suggestionLimit)
-            .map((item) => (
-              <Button
-                key={item.id}
-                variant="ghost"
-                className="small max-w-full"
-                onClick={() => add(item.name)}
-              >
-                <Plus />
-                <span className="truncate" title={item.name}>
-                  {item.name}
-                </span>
-              </Button>
-            ))}
-        </div>
+        {fields}
       </fieldset>
       <div className="editor-footer">
         <Actions
@@ -505,7 +448,13 @@ function DetailContent({
         <Button
           variant="ghost"
           className="icon"
-          aria-label={t('back')}
+          aria-label={t(
+            loc.state?.from?.startsWith('/markers')
+              ? 'backMarkers'
+              : loc.state?.from?.startsWith('/duplicates')
+                ? 'backDuplicates'
+                : 'back',
+          )}
           onClick={() => (loc.state?.from ? go(-1) : go('/'))}
         >
           <ArrowLeft />

@@ -1,0 +1,203 @@
+.collection-tools {
+  min-width: 0;
+  margin-left: auto;
+}
+.collection-tools .btn {
+  max-width: min(38vw, 320px);
+}
+.collection-tools .btn > svg:last-child {
+  width: 14px;
+}
+.collection-tools i {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  border-radius: 50%;
+  flex: none;
+}
+.collection-menu {
+  min-width: 215px;
+}
+.sidebar-collections {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: clip;
+  overflow-clip-margin: 5px;
+  white-space: nowrap;
+}
+.collection-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 16px 0;
+  margin-top: 10px;
+  border-top: 1px solid #2b2c30;
+}
+.collection-links h3 {
+  padding: 0 13px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.collection-links a {
+  padding-block: 8px;
+  font-size: 13px;
+}
+.collection-links svg {
+  width: 16px;
+}
+@media (width > 1000px) {
+  .shell:not(.sidebar-collapsed) nav:has(.collection-links .active) > a.active {
+    background: transparent;
+    color: #aaaab2;
+    font-weight: 500;
+  }
+}
+@media (max-width: 1000px) {
+  .sidebar-collections {
+    display: none;
+  }
+}
+@media (max-width: 660px) {
+  aside {
+    padding-inline: 8px;
+  }
+  nav {
+    gap: 2px;
+  }
+  nav a {
+    width: clamp(35px, 11vw, 42px);
+  }
+}
+@media (max-width: 460px) {
+  .collection-tools .btn > span {
+    display: none;
+  }
+  .collection-tools .btn {
+    gap: 3px;
+  }
+}
+.advanced-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin: 4px 0;
+}
+.advanced-grid > div > span {
+  font-size: 13px;
+  font-weight: 520;
+}
+.advanced-grid .select {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 6px;
+  background: #131417;
+}
+.advanced-grid .select > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.advanced-tags {
+  border-top: 1px solid var(--border);
+  margin-top: 20px;
+  padding-top: 14px;
+}
+.advanced-picker {
+  position: relative;
+}
+.advanced-picker .row {
+  gap: 5px;
+  margin-top: 8px;
+}
+.advanced-suggestions {
+  position: absolute;
+  inset: auto 0 calc(100% - 18px);
+  max-height: min(180px, 30dvh);
+  overflow: auto;
+  z-index: 1;
+  box-shadow: 0 6px 20px #0006;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 4px;
+}
+.advanced-suggestions .btn {
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  min-height: 32px;
+}
+.advanced-actions {
+  z-index: 2;
+  position: sticky;
+  bottom: -24px;
+  gap: 8px;
+  background: #1c1d20;
+  margin: 18px 0 -24px;
+  border-top: 1px solid var(--border);
+  padding: 16px 0 20px;
+}
+.advanced-actions > :first-child {
+  margin-right: auto;
+}
+@media (max-width: 540px) {
+  .advanced-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+@media (max-width: 1320px) {
+  .video-library > .toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .video-library .scope-pickers {
+    grid-column: 1/-1;
+  }
+}
+@media (760px < width <= 1140px) {
+  .video-library > .toolbar {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .video-library .scope-pickers {
+    grid-column: auto;
+    max-width: clamp(140px, 25vw, 250px);
+  }
+  .video-library .scope-tools {
+    grid-column: 1/-1;
+    flex-wrap: wrap;
+  }
+  .video-library .card-size,
+  .video-library .scope-tools:not(:has(.card-size)) .views {
+    margin-left: auto;
+  }
+}
+@media (max-width: 760px) {
+  .video-library > .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .video-library .scope-tools {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .video-library .scope-tools > .icon {
+    width: 100%;
+  }
+  .video-library .scope-tools .segment:has(.select) {
+    grid-column: 1/4;
+  }
+  .video-library .segment .select {
+    flex: 1;
+    min-width: 0;
+  }
+  .video-library .views {
+    grid-column: 4/-1;
+    width: 100%;
+  }
+  .video-library .views .icon {
+    width: 50%;
+  }
+}

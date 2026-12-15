@@ -910,14 +910,106 @@ main {
   color: var(--accent);
   gap: 4px;
 }
+.compact-list {
+  container: videos / inline-size;
+  margin-top: 0;
+}
+.video-columns {
+  grid-template-columns: 18px 72px minmax(0, 1fr) minmax(0, 22%) 94px 86px 65px 18px;
+  gap: 16px;
+  padding: 0 10px;
+}
 .list-item {
-  grid-template-columns: 124px minmax(0, 1fr) auto;
-  gap: 18px;
-  padding: 8px 12px;
+  height: 56px;
+  border-radius: 0;
+  border-bottom: 1px solid #ffffff10;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.list-item:hover,
+.list-item:focus-within {
   background: var(--panel);
 }
 .list-item .poster {
   grid-column: auto;
+}
+.list-item .open-video h3,
+.list-item time {
+  color: var(--text);
+}
+.list-item time,
+.compact-resolution,
+.compact-size {
+  text-align: right;
+  white-space: nowrap;
+}
+.list-item .meta {
+  margin: 1px 0 0;
+  line-height: 18px;
+}
+.list-item .open-video .meta .compact-path {
+  min-width: 0;
+}
+.list-item .meta .warning {
+  flex: none;
+}
+.list-item .favorite {
+  margin: 0;
+}
+.list-item .thumbnail-zoom {
+  inset: 4px auto auto 4px;
+}
+.compact-inline-tags {
+  display: none;
+}
+@container videos (width < 850px) {
+  .video-columns {
+    grid-template-columns: 18px 72px minmax(0, 1fr) 94px 86px 65px 18px;
+    gap: 10px;
+    padding-inline: 4px;
+  }
+  .compact-tags {
+    display: none;
+  }
+  .compact-inline-tags {
+    display: inline;
+    max-width: 45%;
+    flex-shrink: 0;
+  }
+}
+@container videos (width < 610px) {
+  .video-columns {
+    grid-template-columns: 18px 64px minmax(0, 1fr) 65px;
+    padding: 0;
+    gap: 8px;
+  }
+  .list-item .thumbnail-zoom {
+    width: 28px;
+    height: 28px;
+  }
+  .list-item .favorite {
+    position: absolute;
+    right: 0;
+    bottom: 9px;
+    width: 13px;
+    height: 13px;
+  }
+  .list-item time {
+    margin-top: -18px;
+  }
+  .compact-resolution {
+    display: none;
+  }
+  .compact-size {
+    position: absolute;
+    right: 0;
+    bottom: 7px;
+    font-size: 11px;
+  }
+  .list-item:has(.favorite) .compact-size {
+    right: 18px;
+  }
 }
 .pager {
   padding: 12px;

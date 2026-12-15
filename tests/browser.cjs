@@ -19,7 +19,7 @@ const dir = mkdtempSync(join(tmp, 'smoke-'))
 const langs = ['en', 'zh-CN'].map((l) =>
   Object.assign(
     {},
-    ...['locales', 'libraries', 'filters', 'player'].map((part) =>
+    ...['locales', 'libraries', 'filters', 'player', 'duplicates', 'organize'].map((part) =>
       JSON.parse(readFileSync(join('web/src', part, l + '.json'))),
     ),
   ),
@@ -538,13 +538,41 @@ async function run() {
   assert.equal(page.url(), base + '/')
   assert.equal(await page.locator('nav a[aria-current="page"]').innerText(), en.home)
   const homeLabel = role('link', en.home, page.locator('nav')).locator('span')
+  const sidebarFits = (width) => {
+    const sidebar = document.querySelector('aside').getBoundingClientRect()
+    return (
+      sidebar.width === width && document.querySelector('main').getBoundingClientRect().left === sidebar.right
+    )
+  }
+  const animatesSidebar = () =>
+    page.locator('.shell').evaluate((shell) => {
+      const style = getComputedStyle(shell)
+      const durations = style.transitionDuration.split(',')
+      return style.transitionProperty
+        .split(',')
+        .some(
+          (property, i) =>
+            property.trim() === 'grid-template-columns' && parseFloat(durations[i % durations.length]) > 0,
+        )
+    })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  assert.ok(await animatesSidebar())
   await click(en.collapseSidebar)
   await homeLabel.waitFor({ state: 'hidden' })
+  await page.waitForFunction(sidebarFits, 72)
   await page.reload()
   await role('button', en.expandSidebar).waitFor()
   assert.equal(await homeLabel.isVisible(), false)
   await click(en.expandSidebar)
   await homeLabel.waitFor()
+  await page.waitForFunction(sidebarFits, 218)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  assert.equal(await animatesSidebar(), false)
+  await click(en.collapseSidebar)
+  assert.ok(await page.evaluate(sidebarFits, 72))
+  await click(en.expandSidebar)
+  assert.ok(await page.evaluate(sidebarFits, 218))
+  await page.emulateMedia({ reducedMotion: null })
   await page.getByText(en['filter.firstLibrary']).waitFor()
   assert.deepEqual(await api('/roots'), [])
   assert.deepEqual(await api('/libraries'), [])
@@ -836,6 +864,7 @@ async function run() {
   assert.equal((await api('/jobs?type=thumbnail')).total, 0)
   assert.ok((await api('/videos')).items.every((video) => !video.thumbnail_url))
   await img('scans')
+  await require('./checkOrganize.cjs')(page, base, en, api)
   await nav(en.home)
   const sort = role('combobox', en.sort)
   const checkSort = async (key, order, lang = en) => {
@@ -894,6 +923,23 @@ async function run() {
     page.waitForFunction((n) => document.querySelector('.video-row')?.childElementCount === n, count)
   await cardSize.getByText(en['cardSize.medium']).waitFor()
   await checkColumns(4)
+  // Toggling the sidebar changes the column count at this viewport.
+  // Reopening it should return to the same video and scroll offset.
+  const normalSize = page.viewportSize()
+  await page.setViewportSize({ width: 1270, height: 740 })
+  await checkColumns(3)
+  const gridScroll = page.locator('.results')
+  await gridScroll.evaluate((el) => (el.scrollTop = 511))
+  await click(en.collapseSidebar)
+  await page.waitForFunction(sidebarFits, 72)
+  await checkColumns(4)
+  await click(en.expandSidebar)
+  await page.waitForFunction(sidebarFits, 218)
+  await checkColumns(3)
+  await page.waitForFunction(() => document.querySelector('.results').scrollTop === 511)
+  await gridScroll.evaluate((el) => (el.scrollTop = 0))
+  await page.setViewportSize(normalSize)
+  await checkColumns(4)
   for (const [size, columns] of [
     ['larger', 2],
     ['large', 3],
@@ -942,15 +988,18 @@ async function run() {
       }
       const caption = card.querySelector('.caption').getBoundingClientRect()
       const rect = el.getBoundingClientRect()
-      const outside = [atCenter(card.querySelector('.poster')), atCenter(card.querySelector('.meta'))]
+      const outside = [atCenter(card.querySelector('.poster'))]
+      const path = card.querySelector('.compact-path')
+      if (!path) outside.push(atCenter(card.querySelector('.meta')))
       if (caption.right - rect.right > 4)
         outside.push(document.elementFromPoint(caption.right - 2, rect.top + rect.height / 2))
       return {
         title: atCenter(el) === el && el.title === el.textContent && el.closest('a') === link,
+        path: !path || (!!path.title && atCenter(path)?.closest('a') === link),
         card: outside.every((target) => target === link && !target.closest('[title]')),
       }
     })
-    assert.deepEqual(hits, { title: true, card: true })
+    assert.deepEqual(hits, { title: true, path: true, card: true })
   }
   await checkCardTitle()
   const markedOnly = role('button', en['filter.marked'])
@@ -1120,6 +1169,9 @@ async function run() {
   await waitForTasks()
   await clearJobs()
   assert.ok((await api('/videos')).items.every((video) => video.thumbnail_url))
+  await require('./checkDuplicates.cjs')(page, base, en)
+  await require('./checkCollections.cjs')(page, base, en, api)
+  await require('./checkBulkEdit.cjs')(page, base, en, api)
   const scopeBar = page.locator('.scope-pickers')
   const scopeTrigger = role('button', en['filter.scope'], scopeBar)
   for (const library of [movies, unsorted]) {
@@ -1281,7 +1333,8 @@ async function run() {
   await page.getByRole('dialog').locator('img').waitFor()
   await page.locator('.backdrop').click({ position: { x: 10, y: 10 } })
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
-  await page.locator('.results').evaluate((e) => (e.scrollTop = 480))
+  assert.equal(await firstRow.evaluate((el) => el.offsetHeight), 56)
+  await page.locator('.results').evaluate((e) => (e.scrollTop = 300))
   await delay(150)
   const item = page.locator('.open-video').nth(4)
   await item.click()
@@ -1523,7 +1576,7 @@ async function run() {
   await click(en.back)
   await page.locator('.list-item').first().waitFor()
   await delay(300)
-  assert.equal(await page.locator('.results').evaluate((e) => e.scrollTop), 480)
+  assert.equal(await page.locator('.results').evaluate((e) => e.scrollTop), 300)
   scope([movies], [empty])
   await click(en.grid)
   await page.reload()
@@ -1606,11 +1659,20 @@ async function run() {
     )
     makeClip(testFiles[0], 'testsrc2=size=160x90:rate=12:duration=3')
     for (const file of testFiles.slice(1)) copyFileSync(testFiles[0], file)
+    // Two unambiguous moves alongside four ambiguous records.
+    for (const n of [1, 2]) {
+      makeClip(join(home.mount_path, 'BeforeMove' + n + suffix), 'testsrc2=size=160x90:rate=12:duration=' + n)
+    }
     const scan = async () => {
       await api('/scan-runs', { root_id: home.id })
       await waitForTasks()
     }
     await scan()
+    const originals = (await api('/videos?q=BeforeMove')).items
+    assert.equal(originals.length, 2)
+    for (const file of originals) {
+      renameSync(join(home.mount_path, file.filename), join(home.mount_path, 'Moved-' + file.filename))
+    }
     const [src] = (await api('/videos?q=Rename')).items
     await api('/videos/' + src.id, { title: 'Keep this title' }, 'PATCH')
     const renamed = join(home.mount_path, 'After rename' + suffix)
@@ -1619,6 +1681,30 @@ async function run() {
     await scan()
     await page.goto(base + '/libraries')
     const row = (path) => page.locator('.setting').filter({ hasText: path })
+    await click(en['lib.menu'].replace('{name}', movies.name))
+    await role('menuitem', en['lib.bulkRelink']).click()
+    await click(en['lib.relinkSelect'].replace('{count}', '2'), dialog)
+    await click(en['lib.ambiguous'] + ' · 4', dialog)
+    assert.equal(await dialog.locator('.relink-list > li').count(), 4)
+    assert.equal(await dialog.getByRole('checkbox').count(), 0)
+    await click(en['lib.relinkReview'].replace('{count}', '2'), dialog)
+    assert.equal(await dialog.locator('.relink-list > li').count(), 2)
+    await click(en['lib.relinkConfirm.other'].replace('{count}', '2'), dialog)
+    await dialog.getByText(en['lib.relinked.other'].replace('{count}', '2')).waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    for (const file of originals) {
+      const updated = await api('/videos/' + file.id)
+      assert.equal(updated.filename, 'Moved-' + file.filename)
+      assert.equal(updated.title, file.title)
+      renameSync(join(home.mount_path, updated.filename), join(dir, updated.filename))
+    }
+    await scan()
+    for (const file of originals) {
+      const path = '/videos/' + file.id
+      const current = await api(path)
+      await api(path, { revision: current.updated_at, version: current.source_version }, 'DELETE')
+    }
     await click(en.relink, row(testFiles[0]))
     await dialog.getByText(en.relinkMatchesHint).waitFor()
     const choice = dialog.locator('.candidate').filter({ hasText: renamed })

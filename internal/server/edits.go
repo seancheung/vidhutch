@@ -192,6 +192,14 @@ const relinkFrom = videoFrom + `
  AND (l.ignore_patterns='[]' OR NOT EXISTS (
    SELECT 1 FROM json_each(l.ignore_patterns) rule WHERE vidhutch_ignored(rule.value,f.relative_path))) `
 
+// Rank single matches and check bulk uniqueness against the same candidates.
+const relinkMatches = relinkFrom + `
+ JOIN media_files src ON src.size_bytes=f.size_bytes AND src.duration_ms=f.duration_ms
+ JOIN videos original ON original.media_file_id=src.id
+ JOIN media_roots src_root ON src_root.id=src.media_root_id
+ WHERE src.status='missing' AND src_root.library_id=r.library_id AND src.size_bytes>0
+ AND (src.width IS NULL OR f.width IS NULL OR (f.width=src.width AND f.height=src.height))`
+
 func (s *Server) relinkCandidates(r *http.Request) (any, error) {
 	var library int64
 	err := s.db.QueryRowContext(r.Context(), "SELECT r.library_id"+videoFrom+" WHERE v.id=? AND f.status='missing'", id(r)).Scan(&library)
@@ -200,76 +208,82 @@ func (s *Server) relinkCandidates(r *http.Request) (any, error) {
 	}
 	// A rename keeps the byte count and duration. Modification time and
 	// directory help rank copies, but neither is required after a move.
-	const from = relinkFrom + `
- JOIN videos original ON original.id=?
- JOIN media_files src ON src.id=original.media_file_id
- JOIN media_roots src_root ON src_root.id=src.media_root_id
- WHERE src.status='missing' AND src_root.library_id=r.library_id
- AND src.size_bytes>0 AND f.size_bytes=src.size_bytes AND f.duration_ms=src.duration_ms
- AND (src.width IS NULL OR f.width IS NULL OR (f.width=src.width AND f.height=src.height))`
 	const order = `(f.modified_at=src.modified_at) DESC,
  (f.media_root_id=src.media_root_id AND
   substr(f.relative_path,1,length(f.relative_path)-length(f.filename))=
   substr(src.relative_path,1,length(src.relative_path)-length(src.filename))) DESC,
  (f.media_root_id=src.media_root_id) DESC, v.created_at DESC, v.id DESC`
-	return s.videoPage(r, from, order, []any{id(r)}, true, library)
+	return s.videoPage(r, relinkMatches+" AND original.id=?", order, []any{id(r)}, true, library)
+}
+
+type relinkRequest struct {
+	Target, Revision, TargetRevision int64
+	Version, TargetVersion, Title    string
+}
+
+func (in relinkRequest) valid(vid int64) bool {
+	return vid > 0 && in.Target > 0 && in.Target != vid && (in.Title == "old" || in.Title == "new")
 }
 
 // Relinking requires a fresh comparison of both records. A manual scan
 // supplies candidate IDs without allowing arbitrary paths over HTTP.
 func (s *Server) relink(r *http.Request) (any, error) {
-	var in struct {
-		Target, Revision, TargetRevision int64
-		Version, TargetVersion, Title    string
-	}
-	if body(r, &in) != nil || in.Target <= 0 || in.Target == id(r) || (in.Title != "old" && in.Title != "new") {
+	var in relinkRequest
+	if body(r, &in) != nil || !in.valid(id(r)) {
 		return nil, invalid
 	}
 	if _, err := s.source(in.Target); err != nil {
 		return nil, err
 	}
-	vid := id(r)
-	var previous string
+	var retired []thumbnailFile
 	err := s.write(func(tx *sql.Tx) error {
-		old, err := one(tx, "SELECT v.title_edited,"+fields+videoFrom+" WHERE v.id=? AND f.status='missing'", vid)
-		if err != nil {
-			return conflict
-		}
-		next, err := one(tx, "SELECT v.title_edited,"+fields+relinkFrom+" WHERE v.id=? AND f.status='ready' AND r.enabled=1", in.Target)
-		if err != nil || old["updated_at"] != in.Revision || next["updated_at"] != in.TargetRevision || old["source_version"] != in.Version || next["source_version"] != in.TargetVersion {
-			return conflict
-		}
-		keep := old
-		if in.Title == "new" {
-			keep = next
-		}
-		previous, err = s.queue.RelinkThumbnail(tx, vid, in.Target)
-		if err != nil {
-			return err
-		}
-		for _, op := range []struct {
-			stmt string
-			args []any
-		}{
-			{"INSERT OR IGNORE INTO video_tags SELECT ?,tag_id FROM video_tags WHERE video_id=?", []any{vid, in.Target}},
-			{"UPDATE markers SET video_id=? WHERE video_id=?", []any{vid, in.Target}},
-			{"UPDATE jobs SET status='cancelled',finished_at=?,error_message='source_changed' WHERE media_file_id=? AND type IN ('thumbnail','marker_thumbnail') AND status IN ('queued','running')", []any{time.Now().UnixMilli(), next["media_file_id"]}},
-			{"DELETE FROM videos WHERE id=?", []any{in.Target}},
-			{"UPDATE videos SET title=?,title_edited=?,is_favorite=is_favorite OR ?,media_file_id=? WHERE id=?", []any{keep["title"], keep["title_edited"], next["is_favorite"], next["media_file_id"], vid}},
-		} {
-			if _, err := tx.Exec(op.stmt, op.args...); err != nil {
-				return err
-			}
-		}
-		if err := s.queue.EnqueueAutoThumbnail(tx, 0, next["media_file_id"].(int64)); err != nil {
-			return err
-		}
-		return touch(tx, vid)
+		return s.mergeRelink(tx, id(r), in, &retired)
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.queue.RemoveThumbnail(previous)
-	s.queue.Revalidate()
+	s.finishMediaChange(retired)
 	return s.detail(r)
+}
+
+// The caller retires superseded thumbnails only after the entire selection commits.
+func (s *Server) mergeRelink(tx *sql.Tx, vid int64, in relinkRequest, retired *[]thumbnailFile) error {
+	const columns = "SELECT v.title_edited,v.title,v.updated_at,v.is_favorite,v.media_file_id,f.source_version"
+	old, err := one(tx, columns+videoFrom+" WHERE v.id=? AND f.status='missing'", vid)
+	if err != nil {
+		return conflict
+	}
+	next, err := one(tx, columns+relinkFrom+" WHERE v.id=? AND f.status='ready' AND r.enabled=1", in.Target)
+	if err != nil || old["updated_at"] != in.Revision || next["updated_at"] != in.TargetRevision || old["source_version"] != in.Version || next["source_version"] != in.TargetVersion {
+		return conflict
+	}
+	keep := old
+	if in.Title == "new" {
+		keep = next
+	}
+	previous, err := s.queue.RelinkThumbnail(tx, vid, in.Target)
+	if err != nil {
+		return err
+	}
+	if previous != "" {
+		*retired = append(*retired, thumbnailFile{path: previous})
+	}
+	for _, op := range []struct {
+		stmt string
+		args []any
+	}{
+		{"INSERT OR IGNORE INTO video_tags SELECT ?,tag_id FROM video_tags WHERE video_id=?", []any{vid, in.Target}},
+		{"UPDATE markers SET video_id=? WHERE video_id=?", []any{vid, in.Target}},
+		{"UPDATE jobs SET status='cancelled',finished_at=?,error_message='source_changed' WHERE media_file_id=? AND type IN ('thumbnail','marker_thumbnail') AND status IN ('queued','running')", []any{time.Now().UnixMilli(), next["media_file_id"]}},
+		{"DELETE FROM videos WHERE id=?", []any{in.Target}},
+		{"UPDATE videos SET title=?,title_edited=?,is_favorite=is_favorite OR ?,media_file_id=? WHERE id=?", []any{keep["title"], keep["title_edited"], next["is_favorite"], next["media_file_id"], vid}},
+	} {
+		if _, err := tx.Exec(op.stmt, op.args...); err != nil {
+			return err
+		}
+	}
+	if err := s.queue.EnqueueAutoThumbnail(tx, 0, next["media_file_id"].(int64)); err != nil {
+		return err
+	}
+	return touch(tx, vid)
 }

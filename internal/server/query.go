@@ -188,11 +188,13 @@ var resolutionBands = map[string]string{
 	"unknown":  "f.width IS NULL",
 }
 
-func (s *Server) videos(r *http.Request) (any, error) {
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return nil, invalid
-	}
+type videoQuery struct {
+	from, order string
+	args        []any
+	terms       []string
+}
+
+func parseVideoQuery(q url.Values) (videoQuery, error) {
 	sort := map[string]string{
 		"":           "v.title COLLATE NOCASE",
 		"name":       "v.title COLLATE NOCASE",
@@ -205,11 +207,11 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	}[q.Get("sort")]
 	order := map[string]string{"": "ASC", "asc": "ASC", "desc": "DESC"}[q.Get("order")]
 	if sort == "" || order == "" {
-		return nil, invalid
+		return videoQuery{}, invalid
 	}
 	predicates, err := videoSearchPredicates(q["fields"])
 	if err != nil {
-		return nil, err
+		return videoQuery{}, err
 	}
 	from := videoFrom
 	if q.Get("available") == "1" && q.Get("relink") == "1" {
@@ -221,7 +223,7 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	if len(terms) > 0 {
 		encoded, err := json.Marshal(terms)
 		if err != nil {
-			return nil, err
+			return videoQuery{}, err
 		}
 		// Exclude a video if any term misses all selected fields. Keep the
 		// SQL and parameter count fixed regardless of the number of terms.
@@ -236,13 +238,13 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	}
 	if values := q["resolution"]; len(values) > 0 {
 		if len(values) != 1 {
-			return nil, invalid
+			return videoQuery{}, invalid
 		}
 		var bands []string
 		for value := range strings.SplitSeq(values[0], ",") {
 			condition, ok := resolutionBands[value]
 			if !ok {
-				return nil, invalid
+				return videoQuery{}, invalid
 			}
 			if !slices.Contains(bands, condition) {
 				bands = append(bands, condition)
@@ -254,15 +256,34 @@ func (s *Server) videos(r *http.Request) (any, error) {
 		from += " AND f.status=?"
 		args = append(args, status)
 	}
+	scope, scopeArgs, err := videoScope(q)
+	if err != nil {
+		return videoQuery{}, err
+	}
+	advanced, filterArgs, err := advancedFilters(q)
+	if err != nil {
+		return videoQuery{}, err
+	}
+	args = append(args, scopeArgs...)
+	return videoQuery{
+		from:  from + scope + advanced,
+		order: fmt.Sprintf("%s %s NULLS LAST,v.id", sort, order),
+		args:  append(args, filterArgs...),
+		terms: terms,
+	}, nil
+}
+
+func videoScope(q url.Values) (string, []any, error) {
 	// Whole libraries and individual folders form one selection. Other filters
 	// must apply to both sides, even when the selected folders overlap a library.
 	var scope []string
+	var args []any
 	for _, group := range []struct{ key, column string }{{"library", "r.library_id"}, {"root", "f.media_root_id"}} {
 		ids := make([]int64, 0, len(q[group.key]))
 		for _, raw := range q[group.key] {
 			n := number(raw)
 			if n == 0 {
-				return nil, invalid
+				return "", nil, invalid
 			}
 			ids = append(ids, n)
 		}
@@ -276,12 +297,24 @@ func (s *Server) videos(r *http.Request) (any, error) {
 		}
 	}
 	if len(scope) > 0 {
-		from += " AND (" + strings.Join(scope, " OR ") + ")"
+		return " AND (" + strings.Join(scope, " OR ") + ")", args, nil
 	}
-	result, err := s.videoPage(r, from, fmt.Sprintf("%s %s NULLS LAST,v.id", sort, order), args, q.Get("available") == "1", 0)
-	if err == nil && len(terms) > 0 {
+	return "", nil, nil
+}
+
+func (s *Server) videos(r *http.Request) (any, error) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, invalid
+	}
+	query, err := parseVideoQuery(q)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.videoPage(r, query.from, query.order, query.args, q.Get("available") == "1", 0)
+	if err == nil && len(query.terms) > 0 {
 		// The home page uses the same phrases to link matching markers.
-		result["search_terms"] = terms
+		result["search_terms"] = query.terms
 	}
 	return result, err
 }

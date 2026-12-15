@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Pencil, Search, Tag, Tags as TagsIcon, Trash2, X } from 'lucide-react'
+import { Merge, Pencil, Search, Tag, Tags as TagsIcon, Trash2, X } from 'lucide-react'
 import { type Page, useData, useWrite } from './api'
 import { pageFrom, tagSearchURL } from './filters'
 import { useI18n } from './i18n'
+import { TagMerge } from './organize/TagMerge'
 import { Actions, Button, Input, Loading, Modal, Pager, Problem } from './ui'
 
 const limit = 30
-type ManagedTag = { id: number; name: string; video_count: number }
-type TagAction = { tag: ManagedTag; mode: 'renameTag' | 'deleteTag' }
+export type ManagedTag = { id: number; name: string; video_count: number }
+const actions = [
+  ['renameTag', Pencil],
+  ['mergeTag', Merge],
+  ['deleteTag', Trash2],
+] as const
+type TagAction = { tag: ManagedTag; mode: (typeof actions)[number][0] }
 
 function TagForm({ tag, mode, close }: TagAction & { close: () => void }) {
   const { t } = useI18n()
@@ -129,7 +135,7 @@ export default function Tags() {
                 </Link>
                 <span className="muted tabular-nums">{t('total', { count: tag.video_count })}</span>
                 <div className="row">
-                  {(['renameTag', 'deleteTag'] as const).map((mode) => (
+                  {actions.map(([mode, Icon]) => (
                     <Button
                       key={mode}
                       variant="ghost"
@@ -138,7 +144,7 @@ export default function Tags() {
                       aria-label={t(mode + 'Named', { name: tag.name })}
                       onClick={() => setDialog({ mode, tag, open: true })}
                     >
-                      {mode === 'renameTag' ? <Pencil /> : <Trash2 />}
+                      <Icon />
                     </Button>
                   ))}
                 </div>
@@ -156,7 +162,11 @@ export default function Tags() {
       )}
       {dialog && (
         <Modal open={dialog.open} title={t(dialog.mode)} onClose={close}>
-          <TagForm key={dialog.mode + dialog.tag.id} tag={dialog.tag} mode={dialog.mode} close={close} />
+          {dialog.mode === 'mergeTag' ? (
+            <TagMerge key={dialog.tag.id} source={dialog.tag} close={close} />
+          ) : (
+            <TagForm key={dialog.mode + dialog.tag.id} tag={dialog.tag} mode={dialog.mode} close={close} />
+          )}
         </Modal>
       )}
     </section>

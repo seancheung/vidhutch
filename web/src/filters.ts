@@ -96,6 +96,7 @@ export function toggleSearchField(params: URLSearchParams, field: SearchField) {
 
 export function videoSearch(input: URLSearchParams) {
   const next = withScope(input, { library: input.getAll('library'), root: input.getAll('root') })
+  next.delete('collection')
   next.delete('view')
   next.delete('limit')
   setResolutions(next, resolutionFiltersFrom(input))
@@ -107,6 +108,57 @@ export function videoSearch(input: URLSearchParams) {
   next.set('offset', String((pageFrom(input) - 1) * 60))
   next.sort()
   return next.toString()
+}
+
+export const advancedKeys = [
+  'min_seconds',
+  'max_seconds',
+  'min_mb',
+  'max_mb',
+  'added_days',
+  'orientation',
+  'codec',
+  'edited',
+  'thumbnail',
+  'status',
+  'tagged',
+  'tag',
+  'exclude_tag',
+  'tag_mode',
+] as const
+
+export function withAdvanced(input: URLSearchParams, filters: URLSearchParams) {
+  const next = new URLSearchParams(input)
+  for (const key of advancedKeys) {
+    next.delete(key)
+    for (const value of filters.getAll(key)) {
+      if (value && (key !== 'tag_mode' || (value === 'any' && filters.has('tag')))) next.append(key, value)
+    }
+  }
+  next.delete('page')
+  return next
+}
+
+export function collectionQuery(input: URLSearchParams) {
+  const search = new URLSearchParams(videoSearch(input))
+  const saved = new URLSearchParams()
+  for (const key of [
+    'q',
+    'fields',
+    'library',
+    'root',
+    'resolution',
+    'favorite',
+    'marked',
+    'available',
+    'order',
+    'sort',
+    ...advancedKeys,
+  ]) {
+    for (const value of search.getAll(key)) if (value) saved.append(key, value)
+  }
+  saved.sort()
+  return saved.toString()
 }
 
 type FolderChoice = {

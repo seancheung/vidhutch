@@ -1,0 +1,22 @@
+{
+  "browseMarkers.count.one": "{count} marker",
+  "browseMarkers.count.other": "{count} markers",
+  "browseMarkers.search": "Search markers and video titles",
+  "browseMarkers.added": "Date added",
+  "browseMarkers.name": "Marker name",
+  "browseMarkers.video": "Video title",
+  "browseMarkers.position": "Playback time",
+  "browseMarkers.noneFound": "No matching markers",
+  "browseMarkers.empty": "Open a video and press B during playback to mark a moment.",
+  "mergeTag": "Merge tags",
+  "mergeTagNamed": "Merge “{name}” into another tag",
+  "mergeTag.choose": "Choose which tag should replace “{source}” on all its videos.",
+  "mergeTag.noTargets": "There are no other tags to merge into.",
+  "mergeTag.change": "Choose another tag",
+  "mergeTag.source": "Original tag",
+  "mergeTag.target": "Tag to keep",
+  "mergeTag.shared": "Both tags",
+  "mergeTag.result": "After merging",
+  "mergeTag.confirm": "“{source}” will be removed. All its videos will keep a single “{target}” tag. This cannot be undone.",
+  "mergeTag.submit": "Merge tags"
+}

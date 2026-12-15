@@ -1,0 +1,29 @@
+.marker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(226px, 100%), 1fr));
+  gap: 24px 18px;
+  padding-bottom: 20px;
+}
+.marker-grid .stamp.left {
+  inset: 7px auto auto 7px;
+}
+.marker-grid .meta time {
+  color: var(--muted);
+  margin-left: auto;
+}
+.marker-grid .meta:last-child {
+  color: #858690;
+}
+@media (max-width: 660px) {
+  .marker-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
+    gap: 18px 12px;
+  }
+  .marker-grid .meta time {
+    display: none;
+  }
+  .marker-grid .stamp {
+    font-size: 10px;
+    padding: 4px;
+  }
+}

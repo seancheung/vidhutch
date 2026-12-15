@@ -4,6 +4,8 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-do
 import { QueryClientProvider } from '@tanstack/react-query'
 import {
   Clapperboard,
+  Bookmark,
+  Copy,
   FolderClosed,
   ListChecks,
   PanelLeftClose,
@@ -18,7 +20,10 @@ import { cache, refresh, useSummary } from './api'
 import { useI18n, usePrefs } from './i18n'
 import { Loading } from './ui'
 import Home from './library'
+import { CollectionLinks } from './filters/Collections'
 const Detail = lazy(() => import('./detail'))
+const MarkerBrowser = lazy(() => import('./markerBrowser'))
+const Duplicates = lazy(() => import('./duplicates'))
 const Libraries = lazy(() => import('./libraries'))
 const Tags = lazy(() => import('./tags'))
 const Tasks = lazy(() => import('./tasks'))
@@ -26,6 +31,7 @@ const Settings = lazy(() => import('./settings'))
 function App() {
   const { locale, t } = useI18n()
   const collapsed = usePrefs((s) => s.sidebarCollapsed)
+  const showCollectionsInSidebar = usePrefs((s) => s.showCollectionsInSidebar)
   const update = usePrefs((s) => s.update)
   const toggleLabel = t(collapsed ? 'expandSidebar' : 'collapseSidebar')
   const [online, setOnline] = useState(true)
@@ -79,7 +85,9 @@ function App() {
             [
               ['/', 'home', Clapperboard],
               ['/libraries', 'libraries', FolderClosed],
+              ['/markers', 'markers', Bookmark],
               ['/tags', 'tags', TagsIcon],
+              ['/duplicates', 'duplicates', Copy],
               ['/tasks', 'tasks', ListChecks],
             ] as const
           ).map(([url, label, Icon]) => (
@@ -95,6 +103,7 @@ function App() {
               )}
             </NavLink>
           ))}
+          {showCollectionsInSidebar && <CollectionLinks />}
           <div className="sidebar-end">
             <button
               type="button"
@@ -105,7 +114,7 @@ function App() {
               onClick={() => update({ sidebarCollapsed: !collapsed })}
             >
               {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-              <span>{toggleLabel}</span>
+              <span>{t('collapseSidebar')}</span>
             </button>
             <NavLink to="/settings" end aria-label={t('settings')} title={t('settings')}>
               <Settings2 />
@@ -128,6 +137,8 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/libraries" element={<Libraries />} />
             <Route path="/tags" element={<Tags />} />
+            <Route path="/markers" element={<MarkerBrowser />} />
+            <Route path="/duplicates" element={<Duplicates />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/videos/:id" element={<Detail />} />

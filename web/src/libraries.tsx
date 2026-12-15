@@ -6,6 +6,7 @@ import {
   Folder,
   Images,
   ImageMinus,
+  Link2,
   Pencil,
   Plus,
   ScanLine,
@@ -29,6 +30,7 @@ import { scanBody } from './filters'
 import { MissingFiles } from './roots'
 import { Actions, Button, Loading, Menu, MenuAction, Modal, Problem, Switch } from './ui'
 import { Cover } from './libraries/Cover'
+import { BulkRelink } from './libraries/BulkRelink'
 import { DeleteMissing } from './libraries/DeleteMissing'
 import Editor, { type Detail } from './libraries/Editor'
 import './libraries/libraries.css'
@@ -39,6 +41,7 @@ type DialogState =
   | { mode: 'edit'; id: number }
   | { mode: 'clearThumbnails'; library: Library }
   | { mode: 'clearMissing'; library: Library; count: number }
+  | { mode: 'bulkRelink'; library: Library }
   | { mode: Extraction; library: Library }
   | { mode: 'delete'; detail: Detail }
 
@@ -171,6 +174,10 @@ function LibraryCard({
         >
           <Tags />
           {t('extractTags')}
+        </MenuAction>
+        <MenuAction disabled={!missing} onSelect={() => open({ mode: 'bulkRelink', library })}>
+          <Link2 />
+          {t('lib.bulkRelink')}
         </MenuAction>
         <MenuAction
           disabled={!missing || folders.length !== library.folder_count}
@@ -411,12 +418,14 @@ export default function Libraries() {
             ? dialog.mode
             : 'lib.' + dialog.mode,
         )}
-        wide={dialog.mode === 'add' || dialog.mode === 'edit'}
+        wide={dialog.mode === 'add' || dialog.mode === 'edit' || dialog.mode === 'bulkRelink'}
         editor={dialog.mode === 'add' || dialog.mode === 'edit'}
         onClose={close}
       >
         {dialog.mode === 'delete' ? (
           <DeleteLibrary detail={dialog.detail} close={close} />
+        ) : dialog.mode === 'bulkRelink' ? (
+          <BulkRelink library={dialog.library} close={close} />
         ) : dialog.mode === 'clearMissing' ? (
           <DeleteMissing target={dialog} close={close} />
         ) : dialog.mode === 'clearThumbnails' ? (

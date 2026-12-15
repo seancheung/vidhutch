@@ -52,7 +52,7 @@ func TestMigrateImageSizes(t *testing.T) {
 			count(size_bytes), sum(size_bytes), count(*) FROM marker_thumbnails`).
 			Scan(&version, &covers, &coverBytes, &markers, &markerBytes, &records)
 		db.Close()
-		if err != nil || version != 18 || covers != 1 || coverBytes != 5 || markers != 1 || markerBytes != 10 || records != 2 {
+		if err != nil || version != 19 || covers != 1 || coverBytes != 5 || markers != 1 || markerBytes != 10 || records != 2 {
 			t.Fatal(version, covers, coverBytes, markers, markerBytes, records, err)
 		}
 	}

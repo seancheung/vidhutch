@@ -23,8 +23,12 @@ import { type Item, type Page, clock, pathOf, useData, useSummary, useLibraries,
 import { Button, Input, Select, Menu, MenuCheckbox, Loading, Pager, Problem } from './ui'
 import { ScopePicker } from './filters/ScopePicker'
 import { ResolutionFilter } from './filters/ResolutionFilter'
+import { Advanced } from './filters/Advanced'
+import { Collections } from './filters/Collections'
+import { useBulkEdit } from './BulkEdit'
 import { type ThumbnailImage, useThumbnailImage, useThumbnailPreview } from './ThumbnailPreview'
 import {
+  advancedKeys,
   orderFrom,
   pageFrom,
   resolutionFiltersFrom,
@@ -40,6 +44,7 @@ import {
 } from './filters'
 import artwork from './archive.svg'
 import './filters.css'
+import './filters/organizer.css'
 
 type VideoPage = Page<Item> & { search_terms?: string[] }
 
@@ -138,13 +143,20 @@ export default function Home() {
       'available',
       'marked',
       'resolution',
-      'status',
+      ...advancedKeys,
     ])
       next.delete(key)
     setDraft('')
     setParams(next)
   }
-  const narrowed = !!(query || favorite || available || marked || resolutions.length || params.get('status'))
+  const narrowed = !!(
+    query ||
+    favorite ||
+    available ||
+    marked ||
+    resolutions.length ||
+    advancedKeys.some((k) => params.has(k))
+  )
   const hasFilters = hasScope || narrowed
   const canScan =
     (summary?.eligible ?? roots.filter((folder) => folder.enabled && folder.available).length) > 0
@@ -163,10 +175,11 @@ export default function Home() {
               : 'filter.notScanned'
   const loadingFilters = rootsQuery.isPending || librariesQuery.isPending
   return (
-    <section className="page library">
+    <section className="page library video-library">
       <header className="heading">
         <h1>{t('home')}</h1>
         {results && !invalid && <span className="count">{t('total', { count: results.total })}</span>}
+        <Collections params={params} disabled={invalid || query !== draft} />
       </header>
       <div className="toolbar">
         <ScopePicker libraries={libraries} roots={roots} selection={selection} onApply={applyScope} />
@@ -246,6 +259,7 @@ export default function Home() {
             selected={resolutions}
             onChange={(bands) => setParams(withResolutions(params, bands))}
           />
+          <Advanced params={params} onApply={setParams} />
           <div className="segment">
             <Select
               label={t('sort')}
@@ -364,12 +378,13 @@ function BrowserRows({
   const [width, setWidth] = useState(0)
   const preview = useThumbnailPreview()
   const list = view === 'list'
+  const bulk = useBulkEdit(items, list)
   const mediumCols = Math.floor((width + 18) / 262)
   const cols = list ? 1 : Math.max(1, mediumCols + cardSizes[cardSize].columnOffset)
   // Keep the two largest sizes distinct even when both fit only one column.
   const maxWidth = cols === 1 ? cardSizes[cardSize].maxWidth : undefined
   const cardWidth = maxWidth ? Math.min(width, maxWidth) : (width - 18 * (cols - 1)) / cols
-  const height = list ? 94 : Math.ceil((cardWidth * 9) / 16) + 86
+  const height = list ? 56 : Math.ceil((cardWidth * 9) / 16) + 86
   const rows = useVirtualizer({
     count: Math.ceil(items.length / cols),
     getScrollElement: () => scroll.current,
@@ -388,27 +403,35 @@ function BrowserRows({
     const node = scroll.current!
     if (!width) return
     rows.measure()
+    const remember = (index: number, offset: number) => {
+      if (!items[index]) return
+      last.current = { id: items[index].id, index, offset }
+      positions.set(loc.key, last.current)
+    }
     const anchor = positions.get(loc.key) ?? last.current
+    let restoredTop: number | undefined
     if (anchor) {
       const found = items.findIndex((x) => x.id === anchor.id)
       const index = found < 0 ? Math.min(anchor.index, items.length - 1) : found
       node.scrollTop = Math.floor(index / cols) * height + Math.min(anchor.offset, height - 1)
+      restoredTop = node.scrollTop
+      remember(index, anchor.offset)
     }
-    const remember = () => {
-      const index = Math.floor(node.scrollTop / height) * cols
-      if (items[index]) {
-        last.current = { id: items[index].id, index, offset: node.scrollTop % height }
-        positions.set(loc.key, last.current)
-      }
+    const onScroll = () => {
+      // A sidebar resize can reflow the anchor into a different column or
+      // temporarily clamp the offset. Only a new scroll should replace it.
+      if (node.scrollTop === restoredTop) return
+      restoredTop = undefined
+      remember(Math.floor(node.scrollTop / height) * cols, node.scrollTop % height)
     }
-    remember()
-    node.addEventListener('scroll', remember)
+    if (!anchor) onScroll()
+    node.addEventListener('scroll', onScroll)
     return () => {
-      node.removeEventListener('scroll', remember)
+      node.removeEventListener('scroll', onScroll)
     }
   }, [width, height, loc.key, cols, view, items])
-  return (
-    <div className="results" ref={scroll}>
+  const results = (
+    <div className={list ? 'results compact-list' : 'results'} ref={scroll}>
       <div className="relative mx-auto" style={{ height: rows.getTotalSize(), maxWidth }}>
         {rows.getVirtualItems().map((row) => (
           <div
@@ -428,25 +451,33 @@ function BrowserRows({
                 })
               const state = { from: loc.pathname + loc.search }
               const tags = v.tags.join(' · ')
+              const issue = !v.enabled
+                ? 'off'
+                : !v.available
+                  ? 'filter.unavailable'
+                  : v.status !== 'ready'
+                    ? v.status
+                    : null
               return (
-                <article key={v.id} className={list ? 'video-item list-item' : 'video-item'}>
+                <article key={v.id} className={list ? 'video-item list-item video-columns' : 'video-item'}>
+                  {bulk?.checkbox(v)}
                   <div className="caption">
                     <Link to={'/videos/' + v.id} state={state} className="open-video" aria-label={v.title}>
                       <h3 className="truncate" title={v.title}>
                         {v.title}
                       </h3>
-                      {list && (
-                        <div className="muted truncate" title={pathOf(v)}>
-                          {pathOf(v)}
+                      {list && !mark && (
+                        <div className="meta">
+                          {issue && <span className="warning">{t(issue)}</span>}
+                          <span className="truncate compact-path" title={pathOf(v)}>
+                            {v.root_name} / {v.relative_path}
+                          </span>
+                          {tags && <span className="truncate compact-inline-tags">{tags}</span>}
                         </div>
                       )}
-                      {!mark && (
+                      {!list && !mark && (
                         <div className="meta">
-                          {v.width && v.height ? (
-                            <span>
-                              {list ? v.width + ' × ' + v.height : Math.min(v.width, v.height) + 'p'}
-                            </span>
-                          ) : null}
+                          {v.width && v.height ? <span>{Math.min(v.width, v.height)}p</span> : null}
                           <span>{size(v.size_bytes)}</span>
                           {tags && (
                             <span className="truncate" title={tags}>
@@ -458,6 +489,7 @@ function BrowserRows({
                     </Link>
                     {mark && (
                       <div className="meta">
+                        {list && issue && <span className="warning">{t(issue)}</span>}
                         <Link to={`/videos/${v.id}?marker=${mark.id}`} state={state} className="hit">
                           <Bookmark size={13} />
                           {clock(mark.position_ms, true)} · {mark.name}
@@ -467,13 +499,21 @@ function BrowserRows({
                   </div>
                   <div className="poster">
                     <Thumbnail key={v.thumbnail_url} video={v} preview={preview.show} />
-                    {(!v.enabled || !v.available || v.status !== 'ready') && (
-                      <span className="stamp left">
-                        {t(!v.enabled ? 'off' : !v.available ? 'filter.unavailable' : v.status)}
-                      </span>
-                    )}
-                    <span className="stamp">{clock(v.duration_ms)}</span>
+                    {!list && issue && <span className="stamp left">{t(issue)}</span>}
+                    {!list && <span className="stamp">{clock(v.duration_ms)}</span>}
                   </div>
+                  {list && (
+                    <>
+                      <div className="compact-tags truncate" title={tags}>
+                        {tags}
+                      </div>
+                      <span className="compact-resolution">
+                        {v.width && v.height ? v.width + ' × ' + v.height : '—'}
+                      </span>
+                      <span className="compact-size">{size(v.size_bytes)}</span>
+                      <time>{clock(v.duration_ms)}</time>
+                    </>
+                  )}
                   {v.is_favorite && (
                     <Heart size={17} fill="currentColor" className="favorite" aria-label={t('favorited')} />
                   )}
@@ -485,6 +525,12 @@ function BrowserRows({
       </div>
       {preview.dialog}
     </div>
+  )
+  return (
+    <>
+      {bulk?.bar}
+      {results}
+    </>
   )
 }
 function Thumbnail({ video: v, preview }: { video: Item; preview: (image: ThumbnailImage) => void }) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { messages, matchLanguage, translate } from './i18n'
 import {
   catalog,
+  collectionQuery,
   orderFrom,
   resolutionBands,
   resolutionFiltersFrom,
@@ -14,11 +15,42 @@ import {
   tagSearchURL,
   toggleSearchField,
   videoSearch,
+  withAdvanced,
   withResolutions,
   withScope,
 } from './filters'
 import { externalURL, parseTime } from './markers'
 import { clock, defaultThumbnailSettings, invalidThumbnailOffsets } from './api'
+
+describe('Smart collections and advanced filters', () => {
+  it('keeps the choices and sort order without saving presentation or pagination', () => {
+    const params = new URLSearchParams(
+      'view=list&page=3&library=2&collection=4&sort=size&order=asc&q=trail&fields=title,markers&added_days=7&tag=A%2BB&tag=Trip&exclude_tag=Demo&tag_mode=any&relink=1',
+    )
+    const saved = new URLSearchParams(collectionQuery(params))
+    expect(saved.getAll('tag')).toEqual(['A+B', 'Trip'])
+    expect(saved.get('exclude_tag')).toBe('Demo')
+    expect(saved.get('added_days')).toBe('7')
+    expect(saved.get('fields')).toBe('title,markers')
+    expect(saved.get('sort')).toBe('size')
+    for (const key of ['page', 'view', 'collection', 'limit', 'offset', 'relink'])
+      expect(saved.has(key)).toBe(false)
+    expect(collectionQuery(saved)).toBe(collectionQuery(params))
+    expect(new URLSearchParams(videoSearch(params)).has('collection')).toBe(false)
+  })
+  it('applies and resets advanced conditions without disturbing other filters', () => {
+    const original = new URLSearchParams('root=3&marked=1&collection=7&page=4&thumbnail=1')
+    const next = withAdvanced(
+      original,
+      new URLSearchParams('min_seconds=30&tag_mode=any&edited=0&thumbnail=0'),
+    )
+    expect(next.has('tag_mode')).toBe(false)
+    expect(next.has('page')).toBe(false)
+    expect(next.get('thumbnail')).toBe('0')
+    expect(withAdvanced(next, new URLSearchParams()).toString()).toBe('root=3&marked=1&collection=7')
+    expect(original.get('page')).toBe('4')
+  })
+})
 
 describe('New library thumbnail settings', () => {
   it('starts with a 3×3 grid, one-second offsets and only the black frame filter enabled', () => {

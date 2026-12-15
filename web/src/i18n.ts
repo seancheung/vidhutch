@@ -8,11 +8,15 @@ import librariesEn from './libraries/en.json'
 import librariesZh from './libraries/zh-CN.json'
 import filtersEn from './filters/en.json'
 import filtersZh from './filters/zh-CN.json'
+import organizeEn from './organize/en.json'
+import organizeZh from './organize/zh-CN.json'
+import duplicatesEn from './duplicates/en.json'
+import duplicatesZh from './duplicates/zh-CN.json'
 
 type Locale = 'en' | 'zh-CN'
 export const messages: Record<Locale, Record<string, string>> = {
-  en: { ...en, ...playerEn, ...librariesEn, ...filtersEn },
-  'zh-CN': { ...zh, ...playerZh, ...librariesZh, ...filtersZh },
+  en: { ...en, ...playerEn, ...librariesEn, ...filtersEn, ...organizeEn, ...duplicatesEn },
+  'zh-CN': { ...zh, ...playerZh, ...librariesZh, ...filtersZh, ...organizeZh, ...duplicatesZh },
 }
 export const languages = [
   { value: 'en', label: en.native },
@@ -31,6 +35,7 @@ interface Pref {
   view: string
   cardSize: CardSize
   sidebarCollapsed: boolean
+  showCollectionsInSidebar: boolean
   player: string
   update: (v: Partial<Omit<Pref, 'update'>>) => void
 }
@@ -41,6 +46,7 @@ export const usePrefs = create<Pref>()(
       view: 'grid',
       cardSize: 'medium',
       sidebarCollapsed: false,
+      showCollectionsInSidebar: true,
       player: 'mpv',
       update: (v) => set(v),
     }),

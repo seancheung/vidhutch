@@ -1,0 +1,22 @@
+{
+  "browseMarkers.count.one": "{count} 个标记",
+  "browseMarkers.count.other": "{count} 个标记",
+  "browseMarkers.search": "搜索标记名称或视频标题",
+  "browseMarkers.added": "添加时间",
+  "browseMarkers.name": "标记名称",
+  "browseMarkers.video": "视频标题",
+  "browseMarkers.position": "播放位置",
+  "browseMarkers.noneFound": "没有匹配的标记",
+  "browseMarkers.empty": "打开视频，播放时按 B 键即可添加标记。",
+  "mergeTag": "合并标签",
+  "mergeTagNamed": "将“{name}”合并到其他标签",
+  "mergeTag.choose": "选择一个标签，替换所有视频中的“{source}”。",
+  "mergeTag.noTargets": "暂无其他可合并的标签。",
+  "mergeTag.change": "重新选择",
+  "mergeTag.source": "原标签",
+  "mergeTag.target": "保留的标签",
+  "mergeTag.shared": "同时含有两者",
+  "mergeTag.result": "合并后",
+  "mergeTag.confirm": "所有使用“{source}”的视频将改用“{target}”，已有的标签会自动去重。原标签将被删除，此操作无法撤销。",
+  "mergeTag.submit": "确认合并"
+}

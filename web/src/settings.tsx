@@ -232,6 +232,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
                   onChange={(locale) => prefs.update({ locale: locale === 'en' ? 'en' : 'zh-CN' })}
                 />
               </Setting>
+              <Setting label={t('showCollectionsInSidebar')}>
+                <Switch
+                  label={t('showCollectionsInSidebar')}
+                  checked={prefs.showCollectionsInSidebar}
+                  onChange={(showCollectionsInSidebar) => prefs.update({ showCollectionsInSidebar })}
+                />
+              </Setting>
             </section>
             <section className="panel">
               <h2 className="row mb-3">

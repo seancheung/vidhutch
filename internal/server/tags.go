@@ -26,8 +26,19 @@ func (s *Server) tags(r *http.Request) (any, error) {
 }
 
 func (s *Server) manageTags(r *http.Request) (any, error) {
+	query := r.URL.Query()
+	from := matchingTags
+	args := []any{strings.TrimSpace(query.Get("q"))}
+	if query.Has("exclude") {
+		exclude := number(query.Get("exclude"))
+		if exclude == 0 {
+			return nil, invalid
+		}
+		from += " AND g.id<>?"
+		args = append(args, exclude)
+	}
 	return s.page(r, `g.id,g.name,(SELECT count(*) FROM video_tags vt WHERE vt.tag_id=g.id) video_count`,
-		matchingTags, "g.name COLLATE NOCASE", strings.TrimSpace(r.URL.Query().Get("q")))
+		from, "g.name COLLATE NOCASE", args...)
 }
 
 func (s *Server) editTag(r *http.Request) (any, error) {
@@ -67,6 +78,9 @@ func (s *Server) editTag(r *http.Request) (any, error) {
 				return err
 			} else if n == 0 {
 				return fault("tag_exists")
+			}
+			if err := updateCollectionTags(tx, current, in.Name); err != nil {
+				return err
 			}
 		}
 		// Invalidate open video editors before a delete cascades to video_tags.

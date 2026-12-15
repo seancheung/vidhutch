@@ -26,7 +26,13 @@ func Open(path string) (*sql.DB, error) {
 			_, err = db.Exec(schema)
 		case 17:
 			err = migrateImageSizes(db, filepath.Dir(path))
+			if err != nil {
+				break
+			}
+			fallthrough
 		case 18:
+			_, err = db.Exec("BEGIN IMMEDIATE;" + collections + "PRAGMA user_version=19; COMMIT;")
+		case 19:
 		default:
 			err = fmt.Errorf("unsupported database version %d", version)
 		}
@@ -37,3 +43,10 @@ func Open(path string) (*sql.DB, error) {
 	}
 	return db, nil
 }
+
+const collections = `CREATE TABLE smart_collections (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    name     TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (length(trim(name)) > 0),
+    query    TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1
+) STRICT;`

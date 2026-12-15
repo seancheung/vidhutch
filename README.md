@@ -5,10 +5,24 @@
 ## Features
 
 - **Organize** videos across libraries. Extract titles and tags from filenames or edit them by hand.
-- **Find** videos by title, path, tag or marker. Filter by library, folder or favorites.
+- **Find** videos by title, path, tag or marker. Browse a thumbnail grid or compact list, and save frequently used filters as smart collections.
+- **Browse markers** across videos and open a timestamp in the browser, mpv or VLC.
+- **Maintain** your library by merging tags, relinking moved videos in bulk and checking for duplicate files.
 - **Preview** videos with thumbnail grids, uploaded images or frames captured during playback. Add timestamped markers with optional thumbnails.
 - **Watch** with direct playback or HLS transcoding. Switch resolution during playback or open the original in mpv or VLC.
 - **Track** scans, thumbnail generation and bulk title and tag extraction in the task queue.
+
+## Work with a large library
+
+On **Home**, open **Advanced filters** to narrow results by duration, file size, date added, orientation, codec, availability status, thumbnail, edited title or tags. Include all or any selected tags and exclude others by exact name. Choose **Smart collections → Save as smart collection** to save the search, filters and sort order on the server. Matching videos appear automatically. Changes to the filters are temporary until you choose **Update saved filters**.
+
+In **List view** on Home, check individual videos, Shift-click a checkbox to select a range, or use **Select page** to select up to 60 videos. The toolbar lets you add or remove tags and mark or unmark favorites. Other tags stay intact. Changing the page, filters, sort order or view clears the selection.
+
+Open **Tags** to merge one tag into another. Review the overlap and resulting video count before confirming. Renaming or merging a tag also updates exact tag filters in smart collections. Free-text searches keep their original wording.
+
+After moving files, scan both the old and new locations. In **Libraries**, open the library menu and choose **Relink in bulk**. Check both paths for each proposed match. Only one-to-one matches within the same library are eligible, based on byte size, duration and resolution when known. Those properties alone cannot prove that two files have the same content. Confirmation preserves the old video ID and combines tags, favorites and markers. Resolve ambiguous matches individually.
+
+**Duplicates** groups files by byte size. Verify a group or page to compare SHA-256 hashes. This reads the complete files one at a time and can take a while on network storage. Results are temporary and you can cancel verification. Differently encoded copies of the same footage will generally have different hashes. VidHutch leaves the original files in place.
 
 ## Deploy with Docker
 

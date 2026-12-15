@@ -252,6 +252,7 @@ function affected(path: string, resources?: Resource[]) {
   if (path === '/settings') return resources.includes('settings')
   if (path === '/playback/sessions') return resources.includes('playback')
   if (resources.includes('catalog')) return true
+  if (path === '/collections') return false
   // Browse results and file probes depend on their own folder's scan, not
   // progress on every queued job. The /roots list itself carries that scan.
   return resources.includes('queue') && !path.startsWith('/mounts') && !path.startsWith('/roots/')
@@ -282,7 +283,7 @@ export async function refresh(resources?: Resource[]) {
     if (!affected(path, resources)) continue
     if (query.isActive()) requests.push(refreshQuery(query))
     // An inactive page can still point at a deleted video or marker thumbnail.
-    else if (path.startsWith('/videos')) queries.remove(query)
+    else if (/^\/(videos|markers|duplicates)\b/.test(path)) queries.remove(query)
     else query.invalidate()
   }
   await Promise.all(requests)

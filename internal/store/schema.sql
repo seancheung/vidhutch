@@ -281,6 +281,13 @@ INSERT INTO settings(key, value) VALUES
     ('transcode.cpu_fallback',            'true'),
     ('hls.segment_duration',              '6');
 
-PRAGMA user_version=18;
+CREATE TABLE smart_collections (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    name     TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (length(trim(name)) > 0),
+    query    TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1
+) STRICT;
+
+PRAGMA user_version=19;
 COMMIT;
 

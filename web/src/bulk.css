@@ -1,0 +1,133 @@
+.bulk-strip {
+  container: videos / inline-size;
+  margin: 12px -8px 0;
+  padding: 0 8px;
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+.bulk-bar {
+  display: grid;
+  align-items: center;
+  min-height: 42px;
+  color: var(--muted);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 520;
+}
+.bulk-page {
+  grid-column: 2/4;
+  justify-self: start;
+}
+.bulk-page:hover {
+  color: var(--text);
+}
+.bulk-duration {
+  text-align: right;
+}
+.video-check {
+  order: -2;
+  position: relative;
+  z-index: 2;
+  margin-inline: -8px;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  cursor: pointer;
+}
+.video-check input,
+.bulk-tags input {
+  width: 17px;
+  height: 17px;
+  cursor: pointer;
+  accent-color: var(--accent);
+  flex: none;
+}
+.list-item:has(.video-check input:checked) {
+  background: var(--tint);
+}
+.list-item:has(.video-check input:checked):hover {
+  background: #ffb45423;
+}
+.bulk-actions {
+  grid-column: 2/-1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.bulk-actions .accent {
+  margin-right: 6px;
+}
+.bulk-actions .btn:last-child {
+  margin-left: auto;
+}
+.bulk-result {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 26px;
+  z-index: 70;
+  padding: 9px 16px;
+  border-radius: 10px;
+  background: var(--hover);
+  color: var(--text);
+  border: 1px solid #ffffff1f;
+  box-shadow: 0 6px 18px #0006;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.bulk-tags {
+  max-height: min(35dvh, 320px);
+  overflow-y: auto;
+  margin-top: 10px;
+}
+.dialog .bulk-tags label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 9px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.bulk-tags label:hover {
+  background: var(--hover);
+}
+.bulk-tags label .muted {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+@container videos (width < 775px) {
+  .bulk-actions .btn span {
+    display: none;
+  }
+  .bulk-actions .btn.small {
+    padding: 0;
+    width: 34px;
+    min-height: 34px;
+  }
+}
+@container videos (width < 610px) {
+  .bulk-bar .compact-size {
+    display: none;
+  }
+  .bulk-actions {
+    gap: 4px;
+  }
+  .bulk-actions .accent {
+    margin-right: auto;
+  }
+  .bulk-actions .btn:last-child {
+    margin-left: 0;
+  }
+}
+@container videos (width < 310px) {
+  .bulk-actions .btn.small {
+    width: 30px;
+  }
+  .bulk-actions {
+    gap: 3px;
+  }
+}
