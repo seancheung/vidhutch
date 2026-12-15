@@ -142,14 +142,18 @@ type Candidate struct {
 
 func (q *Queue) candidateFolder(db rowQuery, root int64) (string, IgnorePatterns, error) {
 	var dir string
-	var enabled bool
+	var enabled, includeSubfolders bool
 	var patterns IgnorePatterns
-	if err := db.QueryRow(`SELECT r.path,r.enabled,l.ignore_patterns FROM media_roots r
-		JOIN media_libraries l ON l.id=r.library_id WHERE r.id=?`, root).Scan(&dir, &enabled, &patterns); err != nil {
+	if err := db.QueryRow(`SELECT r.path,r.enabled,r.include_subfolders,l.ignore_patterns FROM media_roots r
+		JOIN media_libraries l ON l.id=r.library_id WHERE r.id=?`, root).Scan(&dir, &enabled, &includeSubfolders, &patterns); err != nil {
 		return "", nil, err
 	}
 	if !enabled || !q.allowedFolder(dir) {
 		return "", nil, rootUnavailable
+	}
+	if !includeSubfolders {
+		// Excluding every directory also rejects direct selections beneath it.
+		patterns = append(patterns, "*/")
 	}
 	return dir, patterns, nil
 }

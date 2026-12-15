@@ -115,3 +115,5 @@ go build -o bin/vidhutch ./cmd/vidhutch
 ```
 
 On Windows, use `bin/vidhutch.exe` for the server output. To build the launcher, run `pwsh -File ./launcher/build.ps1` in PowerShell 7.4+. The executable is written to `launcher/dist/VidHutchLauncher.exe`.
+
+For the browser tests, install Google Chrome, run `npm ci --prefix tests` and build the standalone server as above. Run `node tests/browser.cjs` for direct playback. Set `TEST_HLS=1` and run it again for HLS. Each run starts a separate server with temporary media and a test database, using loopback port 18769 for direct playback and 18770 for HLS.

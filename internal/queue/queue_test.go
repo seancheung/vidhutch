@@ -113,6 +113,60 @@ func scanRoot(t *testing.T, q *Queue, root int64) job {
 	return j
 }
 
+func TestClaimUsesDispatchOrder(t *testing.T) {
+	q, _ := fixture(t)
+	rows, err := q.db.Query("EXPLAIN QUERY PLAN "+claimJobSQL, now(), false, 8192*8192)
+	check(t, err)
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		check(t, rows.Scan(&id, &parent, &unused, &detail))
+		plan = append(plan, detail)
+	}
+	check(t, rows.Err())
+	details := strings.Join(plan, "\n")
+	if !strings.Contains(details, "ix_jobs_dispatch") || strings.Contains(details, "TEMP B-TREE") {
+		t.Fatalf("expected an ordered dispatch index scan:\n%s", details)
+	}
+}
+
+func BenchmarkClaimLargeQueue(b *testing.B) {
+	db, err := store.Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO media_libraries(name,created_at,updated_at) VALUES('Movies',1,1);
+		INSERT INTO media_roots(library_id,name,path) VALUES(1,'Home','home');
+		WITH RECURSIVE files(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM files WHERE i<30000)
+		INSERT INTO media_files(media_root_id,relative_path,filename,size_bytes,modified_at)
+			SELECT 1,i||'.mp4',i||'.mp4',1,1 FROM files;
+		INSERT INTO jobs(type,priority,media_file_id,source_version,created_at)
+			SELECT 'probe',10,id,source_version,1 FROM media_files`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	// Roll back each claim to keep the queue depth constant.
+	for b.Loop() {
+		tx, err := db.Begin()
+		if err != nil {
+			b.Fatal(err)
+		}
+		result, err := tx.Exec(claimJobSQL, now(), false, 8192*8192)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			b.Fatal(n, err)
+		}
+		if err := tx.Rollback(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestFileTimesAndDateAdded(t *testing.T) {
 	q, dir := fixture(t)
 	path := filepath.Join(dir, "sample.mp4")

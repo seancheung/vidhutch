@@ -80,13 +80,20 @@ func (s *Server) marker(r *http.Request) (any, error) {
 		Name     *string
 		Position *int64 `json:"position_ms"`
 		Version  *string
+		Revision *int64
 		Generate *bool `json:"generate_thumbnail"`
 	}
-	if r.Method != "DELETE" && body(r, &in) != nil {
+	if body(r, &in) != nil {
 		return nil, invalid
 	}
 	vid, mid := id(r), number(r.PathValue("marker"))
-	if mid != 0 && in.Generate != nil {
+	if mid == 0 && in.Revision != nil {
+		return nil, invalid
+	}
+	if mid != 0 && (in.Generate != nil || in.Revision == nil || in.Version == nil || *in.Version == "") {
+		return nil, invalid
+	}
+	if r.Method == http.MethodDelete && (in.Name != nil || in.Position != nil) {
 		return nil, invalid
 	}
 	var previous string
@@ -103,8 +110,13 @@ func (s *Server) marker(r *http.Request) (any, error) {
 		var pos int64
 		var generate bool
 		if mid != 0 {
-			if err := tx.QueryRow("SELECT name,position_ms FROM markers WHERE id=? AND video_id=?", mid, vid).Scan(&name, &pos); err != nil {
+			var revision int64
+			if err := tx.QueryRow("SELECT name,position_ms,updated_at FROM markers WHERE id=? AND video_id=?", mid, vid).Scan(&name, &pos, &revision); err != nil {
 				return err
+			}
+			// Check before cancelling any capture or retiring its image.
+			if revision != *in.Revision {
+				return conflict
 			}
 		} else {
 			if in.Position == nil {
@@ -157,7 +169,7 @@ func (s *Server) marker(r *http.Request) (any, error) {
 			if err := tx.QueryRow("INSERT INTO markers(video_id,name,position_ms,created_at,updated_at) VALUES(?,?,?,?,?) RETURNING id", vid, name, pos, now, now).Scan(&mid); err != nil {
 				return err
 			}
-		} else if _, err := tx.Exec("UPDATE markers SET name=?,position_ms=?,updated_at=max(updated_at,?) WHERE id=?", name, pos, now, mid); err != nil {
+		} else if _, err := tx.Exec("UPDATE markers SET name=?,position_ms=?,updated_at=max(updated_at+1,?) WHERE id=?", name, pos, now, mid); err != nil {
 			return err
 		}
 		if generate {
@@ -173,6 +185,13 @@ func (s *Server) marker(r *http.Request) (any, error) {
 	return object{"id": mid}, err
 }
 
+// Indexed files can still be ready after a folder edit and before the next scan.
+const relinkFrom = videoFrom + `
+ JOIN media_libraries l ON l.id=r.library_id
+ AND (r.include_subfolders=1 OR instr(f.relative_path,'/')=0)
+ AND (l.ignore_patterns='[]' OR NOT EXISTS (
+   SELECT 1 FROM json_each(l.ignore_patterns) rule WHERE vidhutch_ignored(rule.value,f.relative_path))) `
+
 func (s *Server) relinkCandidates(r *http.Request) (any, error) {
 	var library int64
 	err := s.db.QueryRowContext(r.Context(), "SELECT r.library_id"+videoFrom+" WHERE v.id=? AND f.status='missing'", id(r)).Scan(&library)
@@ -181,7 +200,7 @@ func (s *Server) relinkCandidates(r *http.Request) (any, error) {
 	}
 	// A rename keeps the byte count and duration. Modification time and
 	// directory help rank copies, but neither is required after a move.
-	const from = videoFrom + `
+	const from = relinkFrom + `
  JOIN videos original ON original.id=?
  JOIN media_files src ON src.id=original.media_file_id
  JOIN media_roots src_root ON src_root.id=src.media_root_id
@@ -216,7 +235,7 @@ func (s *Server) relink(r *http.Request) (any, error) {
 		if err != nil {
 			return conflict
 		}
-		next, err := one(tx, "SELECT v.title_edited,"+fields+videoFrom+" WHERE v.id=? AND f.status='ready' AND r.enabled=1", in.Target)
+		next, err := one(tx, "SELECT v.title_edited,"+fields+relinkFrom+" WHERE v.id=? AND f.status='ready' AND r.enabled=1", in.Target)
 		if err != nil || old["updated_at"] != in.Revision || next["updated_at"] != in.TargetRevision || old["source_version"] != in.Version || next["source_version"] != in.TargetVersion {
 			return conflict
 		}

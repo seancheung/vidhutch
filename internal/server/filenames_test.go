@@ -170,7 +170,7 @@ func TestLibraryTitleRulesAndValidation(t *testing.T) {
 	if len(before["title_rules"].([]any)) != 0 {
 		t.Fatal(before)
 	}
-	revision := a.app.changes.Load()
+	revision := a.app.changes.since(0).Revision
 	a.validateExtractionRules(object{"title_rules": rules})
 	a.request("POST", "titles/preview", object{}, 404)
 	a.request("POST", "titles/validate", object{"filename": "example.mp4", "title_rules": rules}, 400)
@@ -180,7 +180,7 @@ func TestLibraryTitleRulesAndValidation(t *testing.T) {
 	if p := a.call("POST", "titles/validate", object{"title_rules": bad}); !reflect.DeepEqual(p, object{"invalid_rule": float64(2)}) {
 		t.Fatal(p)
 	}
-	if a.app.changes.Load() != revision {
+	if a.app.changes.since(0).Revision != revision {
 		t.Fatal("validation should not trigger a library refresh")
 	}
 	res := a.request("PATCH", "libraries/1", object{"name": "Lost", "title_rules": bad}, 400)

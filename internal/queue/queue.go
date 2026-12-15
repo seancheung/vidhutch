@@ -258,6 +258,21 @@ func (q *Queue) dispatch(ctx context.Context) {
 	}
 }
 
+// Read queued jobs in dispatch order so LIMIT 1 stops at the first eligible
+// job. Without statistics SQLite otherwise sorts the entire queue per claim.
+const claimJobSQL = `UPDATE jobs SET status='running',attempts=attempts+1,started_at=?,
+		progress=CASE WHEN library_id IS NOT NULL THEN progress END,error_message=NULL
+	WHERE id=(SELECT id FROM jobs candidate INDEXED BY ix_jobs_dispatch WHERE status='queued'
+		AND (library_id IS NULL OR NOT EXISTS (SELECT 1 FROM jobs active
+			WHERE active.library_id=candidate.library_id AND active.type=candidate.type AND active.status='running'))
+		AND (type NOT IN ('thumbnail','marker_thumbnail') OR (
+		(NOT ? OR json_extract(payload,'$.position_ms') IS NOT NULL)
+		AND json_extract(payload,'$.max_edge')*json_extract(payload,'$.max_edge')<=?))
+		ORDER BY priority DESC,created_at,id LIMIT 1) AND status='queued'
+	RETURNING id,type,coalesce(library_id,0),coalesce(scan_run_id,0),coalesce(media_file_id,0),
+		coalesce(source_version,''),payload,attempts,max_attempts,
+		json_extract(payload,'$.position_ms') IS NOT NULL`
+
 func (q *Queue) claim(active int, playing bool) (job, error) {
 	var j job
 	var unavailable bool
@@ -275,18 +290,7 @@ func (q *Queue) claim(active int, playing bool) (job, error) {
 		// Bound the combined RGBA sheets to at most 256 MiB. Keep scans and
 		// probes dispatchable when large thumbnails occupy this budget.
 		stamp := now()
-		err = tx.QueryRow(`UPDATE jobs SET status='running',attempts=attempts+1,started_at=?,
-				progress=CASE WHEN library_id IS NOT NULL THEN progress END,error_message=NULL
-			WHERE id=(SELECT id FROM jobs candidate WHERE status='queued'
-				AND (library_id IS NULL OR NOT EXISTS (SELECT 1 FROM jobs active
-					WHERE active.library_id=candidate.library_id AND active.type=candidate.type AND active.status='running'))
-				AND (type NOT IN ('thumbnail','marker_thumbnail') OR (
-				(NOT ? OR json_extract(payload,'$.position_ms') IS NOT NULL)
-				AND json_extract(payload,'$.max_edge')*json_extract(payload,'$.max_edge')<=?))
-				ORDER BY priority DESC,created_at,id LIMIT 1) AND status='queued'
-			RETURNING id,type,coalesce(library_id,0),coalesce(scan_run_id,0),coalesce(media_file_id,0),
-				coalesce(source_version,''),payload,attempts,max_attempts,
-				json_extract(payload,'$.position_ms') IS NOT NULL`, stamp, playing, 8192*8192-allocated).
+		err = tx.QueryRow(claimJobSQL, stamp, playing, 8192*8192-allocated).
 			Scan(&j.id, &j.kind, &j.library, &j.run, &j.file, &j.version, &j.payload, &j.attempt, &j.limit, &j.capture)
 		// Library extraction reads catalog data even for missing or offline files.
 		if err != nil || j.library != 0 {

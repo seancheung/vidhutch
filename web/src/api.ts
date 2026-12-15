@@ -1,5 +1,11 @@
-import { QueryClient, useMutation, useQuery } from '@tanstack/react-query'
-export type Marker = { id: number; name: string; position_ms: number; thumbnail_url: string | null }
+import { type Query, QueryClient, useMutation, useQuery } from '@tanstack/react-query'
+export type Marker = {
+  id: number
+  name: string
+  position_ms: number
+  updated_at: number
+  thumbnail_url: string | null
+}
 export type Stream = {
   stream_index: number
   type: string
@@ -231,29 +237,62 @@ export async function api<T>(path: string, method = 'GET', data?: unknown, signa
   if (!res.ok) throw new Error(result?.code || 'generic')
   return result as T
 }
-export function useData<T>(path: string, enabled = true) {
+export function useData<T>(path: string, enabled = true, scannedAt?: number | null) {
   return useQuery({
-    queryKey: ['server', path],
+    queryKey: scannedAt == null ? ['server', path] : ['server', path, scannedAt],
     queryFn: ({ signal }) => api<T>(path, 'GET', undefined, signal),
     enabled,
   })
 }
-export function refresh() {
-  // An inactive page can still point at a deleted video or marker thumbnail.
-  // Discard those snapshots before a later visit can render the old URLs.
-  cache.removeQueries({
-    queryKey: ['server'],
-    type: 'inactive',
-    predicate: ({ queryKey }) => String(queryKey[1]).startsWith('/videos'),
-  })
-  return cache.invalidateQueries({ queryKey: ['server'] })
+type Resource = 'queue' | 'playback' | 'settings' | 'catalog'
+
+function affected(path: string, resources?: Resource[]) {
+  // Initial snapshots, reconnects and offline polling cover all resources.
+  if (!resources?.length || path === '/summary') return true
+  if (path === '/settings') return resources.includes('settings')
+  if (path === '/playback/sessions') return resources.includes('playback')
+  if (resources.includes('catalog')) return true
+  // Browse results and file probes depend on their own folder's scan, not
+  // progress on every queued job. The /roots list itself carries that scan.
+  return resources.includes('queue') && !path.startsWith('/mounts') && !path.startsWith('/roots/')
+}
+
+// Each in-flight request gets at most one follow-up. A write that arrives
+// mid-fetch must await that fresh snapshot, even under continuous SSE traffic.
+const followUps = new WeakMap<Promise<unknown>, Promise<void>>()
+
+function refreshQuery(query: Query) {
+  const reload = () =>
+    cache.invalidateQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false })
+  const current = query.promise
+  if (!current || query.state.fetchStatus !== 'fetching') return reload()
+  let next = followUps.get(current)
+  if (!next) {
+    next = current.then(reload, reload)
+    followUps.set(current, next)
+  }
+  return next
+}
+
+export async function refresh(resources?: Resource[]) {
+  const queries = cache.getQueryCache()
+  const requests = []
+  for (const query of queries.findAll({ queryKey: ['server'] })) {
+    const path = String(query.queryKey[1])
+    if (!affected(path, resources)) continue
+    if (query.isActive()) requests.push(refreshQuery(query))
+    // An inactive page can still point at a deleted video or marker thumbnail.
+    else if (path.startsWith('/videos')) queries.remove(query)
+    else query.invalidate()
+  }
+  await Promise.all(requests)
 }
 export function useWrite<T = unknown>(after?: (result: T) => void) {
   return useMutation({
     mutationFn: ({ path, method = 'POST', data = {} }: { path: string; method?: string; data?: unknown }) =>
       api<T>(path, method, data),
-    onSuccess: async (result) => {
-      await refresh()
+    onSuccess: async (result, { path }) => {
+      await refresh([path === '/settings' ? 'settings' : path === '/hardware/test' ? 'playback' : 'catalog'])
       after?.(result)
     },
   })

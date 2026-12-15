@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import {
   api,
-  cache,
   defaultThumbnailSettings,
   thumbnailModes,
   useWrite,
@@ -127,29 +126,32 @@ function FolderActions({
 
 function MoveFolder({
   library,
+  revision,
   root,
   targets,
   close,
   done,
 }: {
   library: Library
+  revision: number
   root: FolderDraft
   targets: Library[]
   close: () => void
-  done: () => void
+  done: (result: { revision: number }) => void
 }) {
   const { t } = useI18n()
   const [destination, select] = useState(String(targets[0]?.id ?? ''))
   const move = useWrite(done)
-  const valid = targets.some((item) => String(item.id) === destination)
+  const stale = library.updated_at !== revision
+  const valid = !stale && targets.some((item) => String(item.id) === destination)
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        if (valid)
+        if (valid && !move.isPending)
           move.mutate({
             path: '/roots/' + root.id + '/move',
-            data: { library_id: Number(destination), from_library_id: library.id },
+            data: { library_id: Number(destination), from_library_id: library.id, revision },
           })
       }}
     >
@@ -182,7 +184,7 @@ function MoveFolder({
         save={t('lib.moveAction')}
         disabled={move.isPending || !valid}
         close={close}
-        error={move.error}
+        error={stale && !move.isPending ? new Error('conflict') : move.error}
       />
     </form>
   )
@@ -268,13 +270,6 @@ export default function Editor({ detail, roots, libraries, close }: Props) {
   function remove(folder: FolderDraft) {
     setFolders((current) => current.filter((item) => item.path !== folder.path))
     dismiss()
-  }
-  function moved(folder: FolderDraft) {
-    // Move is an independent transaction. Keep every other local edit and use
-    // the revision fetched by useWrite after that transaction.
-    const fresh = cache.getQueryData<Detail>(['server', '/libraries/' + detail?.id])
-    if (fresh && !fresh.folders.some((item) => item.id === folder.id)) setRevision(fresh.updated_at)
-    remove(folder)
   }
 
   return (
@@ -517,14 +512,18 @@ export default function Editor({ detail, roots, libraries, close }: Props) {
         onClose={dismiss}
       >
         {action &&
-          (action.kind === 'move' && detail ? (
+          (action.kind === 'move' && detail && revision != null ? (
             <MoveFolder
               key={action.folder.path}
               library={detail}
+              revision={revision}
               root={action.folder}
               targets={libraries.filter((item) => item.id !== detail.id)}
               close={dismiss}
-              done={() => moved(action.folder)}
+              done={({ revision }) => {
+                setRevision(revision)
+                remove(action.folder)
+              }}
             />
           ) : (
             <form

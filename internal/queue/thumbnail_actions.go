@@ -321,9 +321,17 @@ func (q *Queue) ClearThumbnails(library int64) error {
 					AND type='probe' AND status IN ('queued','running')))`, library); err != nil {
 			return err
 		}
+		const activeInLibrary = `status IN ('queued','running') AND EXISTS (
+			SELECT 1 FROM media_files f JOIN media_roots r ON r.id=f.media_root_id
+			WHERE f.id=jobs.media_file_id AND r.library_id=?)`
+		// Standalone relink probes have no scan settings. They re-read this
+		// flag at commit, so even a running probe can finish without a grid.
+		if _, err := tx.Exec(`UPDATE jobs SET payload=json_remove(payload,'$.relink')
+			WHERE type='probe' AND json_extract(payload,'$.relink') AND `+activeInLibrary, library); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`UPDATE jobs SET status='cancelled',finished_at=? WHERE type='thumbnail'
-			AND status IN ('queued','running') AND media_file_id IN
-			(SELECT f.id FROM media_files f JOIN media_roots r ON r.id=f.media_root_id WHERE r.library_id=?)`, now(), library); err != nil {
+			AND `+activeInLibrary, now(), library); err != nil {
 			return err
 		}
 		rows, err := tx.Query(`DELETE FROM thumbnails WHERE video_id IN

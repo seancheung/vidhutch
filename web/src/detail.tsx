@@ -652,14 +652,13 @@ function DetailContent({
             action.mutate({
               path: '/videos/' + v.id + '/markers' + (target ? '/' + target.id : ''),
               method: remove ? 'DELETE' : target ? 'PATCH' : 'POST',
-              data: remove
-                ? {}
-                : {
-                    version: snapshot,
-                    name,
-                    position_ms: position,
-                    generate_thumbnail: target ? undefined : generateThumbnail,
-                  },
+              data: {
+                version: snapshot,
+                revision: target?.updated_at,
+                name: remove ? undefined : name,
+                position_ms: remove ? undefined : position,
+                generate_thumbnail: target ? undefined : generateThumbnail,
+              },
             })
           }}
         >

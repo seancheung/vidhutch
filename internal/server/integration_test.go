@@ -412,12 +412,12 @@ func TestMarkerThumbnailPreferencesAndQueue(t *testing.T) {
 	}
 	a.request("GET", second+"/thumbnail", nil, 404)
 	a.request("POST", path, object{"position_ms": 10, "generate_thumbnail": "yes"}, 400)
-	a.request("PATCH", first, object{"generate_thumbnail": true}, 400)
-	a.call("PATCH", first, object{"position_ms": 100})
-	a.call("PATCH", third, object{"name": "Rename"})
+	a.changeMarker("PATCH", first, object{"generate_thumbnail": true}, 400)
+	a.changeMarker("PATCH", first, object{"position_ms": 100}, 200)
+	a.changeMarker("PATCH", third, object{"name": "Rename"}, 200)
 	queued(2)
-	a.request("PATCH", second, object{"position_ms": -1}, 400)
-	a.call("PATCH", second, object{"position_ms": 850})
+	a.changeMarker("PATCH", second, object{"position_ms": -1}, 400)
+	a.changeMarker("PATCH", second, object{"position_ms": 850}, 200)
 	queued(2)
 	if a.get("jobs?type=marker_thumbnail&status=cancelled")["total"] != float64(1) {
 		t.Fatal("moving a marker should supersede only its own capture")
@@ -426,9 +426,9 @@ func TestMarkerThumbnailPreferencesAndQueue(t *testing.T) {
 	queued(2)
 	a.call("DELETE", "libraries/1/thumbnails", nil)
 	queued(2)
-	a.call("DELETE", second, nil)
+	a.changeMarker("DELETE", second, nil, 200)
 	queued(1)
-	a.call("DELETE", third, nil)
+	a.changeMarker("DELETE", third, nil, 200)
 	queued(0)
 }
 
@@ -437,13 +437,13 @@ func TestMarkerThumbnailFileLifecycle(t *testing.T) {
 	const edit = "videos/1/markers/1"
 	moved := a.seedMarkerThumbnail(1)
 	deleted := a.seedMarkerThumbnail(5)
-	a.call("PATCH", edit, object{"name": "Renamed"})
-	a.request("PATCH", edit, object{"position_ms": -1}, 400)
+	a.changeMarker("PATCH", edit, object{"name": "Renamed"}, 200)
+	a.changeMarker("PATCH", edit, object{"position_ms": -1}, 400)
 	a.call("DELETE", "libraries/1/thumbnails", nil)
 	if got := a.request("GET", edit+"/thumbnail", nil, 200).Body.String(); got != "marker image" {
 		t.Fatal(got)
 	}
-	a.call("PATCH", edit, object{"position_ms": 250})
+	a.changeMarker("PATCH", edit, object{"position_ms": 250}, 200)
 	a.request("GET", edit+"/thumbnail", nil, 404)
 	if _, err := os.Stat(moved); !os.IsNotExist(err) {
 		t.Fatalf("old frame after moving marker: %v", err)
@@ -452,7 +452,7 @@ func TestMarkerThumbnailFileLifecycle(t *testing.T) {
 		t.Fatalf("replacement jobs: %v", got)
 	}
 	a.request("GET", "videos/1/markers/5/thumbnail", nil, 200)
-	a.call("DELETE", "videos/1/markers/5", nil)
+	a.changeMarker("DELETE", "videos/1/markers/5", nil, 200)
 	if _, err := os.Stat(deleted); !os.IsNotExist(err) {
 		t.Fatalf("frame after deleting marker: %v", err)
 	}
@@ -483,7 +483,7 @@ func TestMarkersAndExternalStarts(t *testing.T) {
 	if got := a.get("videos/2/external-start?start_ms=0"); got["external_playback_prefix"] != "smb://server/movies" {
 		t.Fatal(got)
 	}
-	a.call("PATCH", edit, object{"name": "Renamed", "position_ms": 77})
+	a.changeMarker("PATCH", edit, object{"name": "Renamed", "position_ms": 77}, 200)
 	a.checkVideos("q=moment", 0)
 	a.checkVideos("q=renamed", 1, 1)
 	got := a.get("videos/1/" + start)
@@ -497,12 +497,12 @@ func TestMarkersAndExternalStarts(t *testing.T) {
 	}
 	a.execSQL("UPDATE media_files SET duration_ms=40 WHERE id=1")
 	a.request("GET", "videos/1/"+start, nil, 400)
-	a.call("PATCH", edit, object{"name": "Retained"})
-	a.call("PATCH", edit, object{"position_ms": 0})
+	a.changeMarker("PATCH", edit, object{"name": "Retained"}, 200)
+	a.changeMarker("PATCH", edit, object{"position_ms": 0}, 200)
 	if a.get("videos/1/" + start)["start_ms"] != float64(0) {
 		t.Fatal("valid zero rejected")
 	}
-	a.call("DELETE", edit, nil)
+	a.changeMarker("DELETE", edit, nil, 200)
 	a.request("GET", "videos/1/"+start, nil, 404)
 	a.checkVideos("q=retained", 0)
 	if len(decodeResponse[[]object](t, a.request("GET", "playback/sessions", nil, 200))) != 0 {
@@ -708,11 +708,11 @@ func TestManualScanAndLocalizedMediaRoundTrip(t *testing.T) {
 		t.Fatal(got)
 	}
 	edit := fmt.Sprintf("videos/1/markers/%.0f", marker["id"])
-	a.call("PATCH", edit, object{"name": "Renamed"})
+	a.changeMarker("PATCH", edit, object{"name": "Renamed"}, 200)
 	if current, _ := readMarker(); current != src {
 		t.Fatal("renaming a marker should preserve its frame")
 	}
-	a.call("PATCH", edit, object{"position_ms": 150})
+	a.changeMarker("PATCH", edit, object{"position_ms": 150}, 200)
 	a.waitForJobs()
 	next, nextFrame := readMarker()
 	if src == next || bytes.Equal(originalFrame, nextFrame) {
@@ -720,7 +720,7 @@ func TestManualScanAndLocalizedMediaRoundTrip(t *testing.T) {
 	}
 	a.call("DELETE", "libraries/1/thumbnails", nil)
 	a.request("GET", next, nil, 200)
-	a.call("DELETE", edit, nil)
+	a.changeMarker("DELETE", edit, nil, 200)
 	a.request("GET", next, nil, 404)
 	if files, err := os.ReadDir(a.app.markerThumbs); err != nil || len(files) != 0 {
 		t.Fatal("orphaned marker file", files, err)

@@ -9,11 +9,29 @@ import (
 	"unicode"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"modernc.org/sqlite"
 )
 
 const invalidPattern problem = "invalid_ignore_pattern"
 
 type IgnorePatterns []string
+
+// Relink lookups must apply the same stored globs as the scanner before
+// counting and paginating results. json_each supplies one rule at a time.
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("vidhutch_ignored", 2,
+		func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			pattern, ok := args[0].(string)
+			relative, valid := args[1].(string)
+			if !ok || !valid {
+				return nil, invalidPattern
+			}
+			if (IgnorePatterns{pattern}).ignoresPath(relative, false) {
+				return int64(1), nil
+			}
+			return int64(0), nil
+		})
+}
 
 // ParseIgnorePatterns validates the entire list before any library changes
 // are applied. A missing field keeps the old rules. An empty list clears them.

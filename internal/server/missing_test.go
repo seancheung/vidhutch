@@ -58,7 +58,7 @@ func TestDeleteMissingVideo(t *testing.T) {
 
 func TestClearMissingVideosByLibrary(t *testing.T) {
 	a := seededLibrary(t)
-	a.call("POST", "roots/3/move", object{"from_library_id": 3, "library_id": 1})
+	a.moveFolder(3, 3, 1)
 	a.seedMarkerThumbnail(2)
 	path := a.seedMarkerThumbnail(4)
 	a.execSQL("UPDATE media_files SET status='missing' WHERE id IN (1,2,4,5)")
@@ -71,10 +71,17 @@ func TestClearMissingVideosByLibrary(t *testing.T) {
 		t.Fatal(folders)
 	}
 	const endpoint = "libraries/1/missing"
-	confirm := object{"revision": library["updated_at"], "count": count}
+	confirm := a.get(endpoint)
+	if confirm["count"] != count || confirm["revision"] != library["updated_at"] {
+		t.Fatal(confirm)
+	}
+	a.request("GET", "libraries/99/missing", nil, 404)
+	a.request("GET", endpoint+"?root=1", nil, 400)
 	a.request("DELETE", endpoint, object{"revision": library["updated_at"]}, 400)
+	a.request("DELETE", endpoint, object{"revision": library["updated_at"], "count": count}, 400)
 	a.request("DELETE", endpoint+"?root=1", confirm, 400)
-	a.request("DELETE", endpoint, object{"revision": 1, "count": count}, 409)
+	a.request("DELETE", endpoint, object{"revision": 1, "count": count, "token": confirm["token"]}, 409)
+	a.request("DELETE", endpoint, object{"revision": confirm["revision"], "count": 1, "token": confirm["token"]}, 409)
 	a.execSQL("UPDATE media_files SET status='ready' WHERE id=1")
 	a.request("DELETE", endpoint, confirm, 409)
 	a.request("GET", "videos/4/markers/4/thumbnail", nil, 200)
@@ -91,4 +98,44 @@ func TestClearMissingVideosByLibrary(t *testing.T) {
 	if got := a.get("libraries/1"); got["folder_count"] != float64(2) || got["video_count"] != float64(1) {
 		t.Fatal(got)
 	}
+}
+
+func TestClearMissingRejectsChangedSelection(t *testing.T) {
+	a := seededLibrary(t)
+	const endpoint = "libraries/1/missing"
+	a.execSQL("UPDATE media_files SET status='missing' WHERE id=6")
+	confirm := a.get(endpoint)
+	if confirm["count"] != float64(1) {
+		t.Fatal(confirm)
+	}
+	checkConflict := func() {
+		t.Helper()
+		current := a.get(endpoint)
+		if current["count"] != confirm["count"] || current["revision"] != confirm["revision"] ||
+			current["token"] == confirm["token"] {
+			t.Fatalf("before: %v, after: %v", confirm, current)
+		}
+		a.request("DELETE", endpoint, confirm, 409)
+		a.checkVideos("status=missing", 1, 1)
+		a.request("GET", "videos/1/markers/1/thumbnail", nil, 200)
+		confirm = current
+	}
+
+	// A scan restores video 6 and marks video 1 missing. The count is unchanged.
+	a.seedMarkerThumbnail(1)
+	a.execSQL("UPDATE media_files SET status='ready' WHERE id=6")
+	a.execSQL("UPDATE media_files SET status='missing' WHERE id=1")
+	checkConflict()
+	a.changeMarker("PATCH", "videos/1/markers/1", object{"name": "Edited while confirming"}, 200)
+	checkConflict()
+	a.call("PATCH", "videos/1", object{"title": "Changed while confirming"})
+	checkConflict()
+	a.execSQL("UPDATE media_files SET source_version='replacement' WHERE id=1")
+	checkConflict()
+
+	// Unrelated edits must not prevent a freshly confirmed deletion.
+	a.call("PATCH", "videos/6", object{"title": "Unrelated"})
+	a.call("DELETE", endpoint, confirm)
+	a.request("GET", "videos/1", nil, 404)
+	a.request("GET", "videos/6", nil, 200)
 }

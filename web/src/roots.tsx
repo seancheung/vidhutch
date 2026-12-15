@@ -94,8 +94,13 @@ function BrowseFiles({
   const listing = useData<{ directories: string[]; files: string[] }>(
     base + '/browse?dir=' + encodeURIComponent(dir),
     !!root && !file,
+    root?.last_scanned_at,
   )
-  const candidate = useData<Candidate>(base + '/candidate?path=' + encodeURIComponent(file), !!root && !!file)
+  const candidate = useData<Candidate>(
+    base + '/candidate?path=' + encodeURIComponent(file),
+    !!root && !!file,
+    root?.last_scanned_at,
+  )
   const preview = candidate.data
   const target = useData<Item>('/videos/' + preview?.target_id, !!preview?.target_id)
   const bind = useWrite(done)
@@ -228,7 +233,7 @@ function Relink({ video }: { video: Item }) {
   const matches = mode === 'relinkMatches'
   const search = matches
     ? '/videos/' + original.id + '/relink-candidates?'
-    : '/videos?available=1&q=' + encodeURIComponent(searchPhrase(q.trim())) + '&'
+    : '/videos?available=1&relink=1&q=' + encodeURIComponent(searchPhrase(q.trim())) + '&'
   const candidates = useData<Page<Item>>(
     search + 'limit=8&offset=' + (page - 1) * 8,
     open && !next && mode !== 'browseFiles',

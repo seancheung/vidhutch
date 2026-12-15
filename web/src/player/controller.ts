@@ -360,9 +360,22 @@ export class Controller implements PlayerHandle {
       else this.emit({ loading: false })
     })
     on('waiting', () => this.emit({ loading: true }))
-    on('playing', () => this.emit({ playing: true, loading: false }))
+    // Browser media controls can play or pause without calling toggle().
+    // Ignore delayed events if the element has already switched direction.
+    const started = (playing: boolean) => {
+      if (el.paused) return
+      window.clearTimeout(this.idle)
+      this.desired = true
+      this.emit(playing ? { playing: true, loading: false } : {})
+    }
+    on('play', () => started(false))
+    on('playing', () => started(true))
     on('pause', () => {
-      this.emit({ playing: false })
+      // A pause queued while detaching the old source may reach a new one.
+      if (!this.calibrated || !el.paused || el.ended) return
+      if (this.desired && !this.state.seeking) this.scheduleIdle()
+      this.desired = false
+      this.emit({ playing: false, loading: this.state.seeking })
     })
     on('ended', () => {
       this.finished = true

@@ -17,9 +17,9 @@ func TestMarkedVideoFilter(t *testing.T) {
 	a.checkVideos("marked=1", 4, 2, 4, 3, 1)
 	a.checkVideos("marked=1&available=1", 3, 4, 3, 1)
 
-	a.call("DELETE", "videos/1/markers/1", nil)
+	a.changeMarker("DELETE", "videos/1/markers/1", nil, 200)
 	a.checkVideos("marked=1&root=1", 1, 1)
-	a.call("DELETE", "videos/1/markers/5", nil)
+	a.changeMarker("DELETE", "videos/1/markers/5", nil, 200)
 	a.checkVideos("marked=1&root=1", 0)
 	a.call("POST", "videos/6/markers", object{"position_ms": 100})
 	a.checkVideos("marked=1&root=1", 1, 6)

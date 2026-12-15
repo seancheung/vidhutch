@@ -106,7 +106,7 @@ const fields = `v.id,v.media_file_id,v.title,v.is_favorite bool_is_favorite,v.up
  (SELECT j.status FROM jobs j WHERE j.media_file_id=f.id AND j.source_version=f.source_version AND j.type='thumbnail' ORDER BY j.id DESC LIMIT 1) thumbnail_status,
  CASE WHEN t.id IS NOT NULL THEN '/api/videos/'||v.id||'/thumbnail?v='||t.generated_at END thumbnail_url,
  (SELECT json_group_array(name ORDER BY name COLLATE NOCASE) FROM tags g JOIN video_tags vt ON g.id=vt.tag_id WHERE vt.video_id=v.id) json_tags,
- (SELECT json_group_array(json_object('id',m.id,'name',m.name,'position_ms',m.position_ms,
+ (SELECT json_group_array(json_object('id',m.id,'name',m.name,'position_ms',m.position_ms,'updated_at',m.updated_at,
     'thumbnail_url',CASE WHEN mt.marker_id IS NOT NULL THEN '/api/videos/'||v.id||'/markers/'||m.id||'/thumbnail?v='||mt.generated_at END)
     ORDER BY m.position_ms,m.id) FROM markers m LEFT JOIN marker_thumbnails mt ON mt.marker_id=m.id
     WHERE m.video_id=v.id) json_markers`
@@ -211,7 +211,11 @@ func (s *Server) videos(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	from := videoFrom + " WHERE 1"
+	from := videoFrom
+	if q.Get("available") == "1" && q.Get("relink") == "1" {
+		from = relinkFrom
+	}
+	from += " WHERE 1"
 	var args []any
 	terms := videoSearchTerms(q.Get("q"))
 	if len(terms) > 0 {

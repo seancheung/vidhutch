@@ -373,14 +373,23 @@ func touchLibrary(tx *sql.Tx, library int64) error {
 
 func (s *Server) moveFolder(r *http.Request) (any, error) {
 	var in struct {
-		From int64 `json:"from_library_id"`
-		To   int64 `json:"library_id"`
+		From     int64 `json:"from_library_id"`
+		To       int64 `json:"library_id"`
+		Revision int64 `json:"revision"`
 	}
-	if body(r, &in) != nil || in.From <= 0 || in.To <= 0 || in.From == in.To {
+	if body(r, &in) != nil || in.From <= 0 || in.To <= 0 || in.From == in.To || in.Revision <= 0 {
 		return nil, invalid
 	}
-	return nil, s.write(func(tx *sql.Tx) error {
-		if err := touchLibrary(tx, in.From); err != nil {
+	// The source editor keeps its draft after moving a folder. Only this
+	// transaction's revision is safe to use for its next replacement set.
+	var revision int64
+	err := s.write(func(tx *sql.Tx) error {
+		err := tx.QueryRow(`UPDATE media_libraries SET updated_at=max(updated_at+1,?)
+			WHERE id=? AND updated_at=? RETURNING updated_at`, time.Now().UnixMilli(), in.From, in.Revision).Scan(&revision)
+		if err == sql.ErrNoRows {
+			return conflict
+		}
+		if err != nil {
 			return err
 		}
 		if err := touchLibrary(tx, in.To); err != nil {
@@ -395,6 +404,7 @@ func (s *Server) moveFolder(r *http.Request) (any, error) {
 		}
 		return nil
 	})
+	return object{"revision": revision}, err
 }
 
 func (s *Server) deleteLibrary(r *http.Request) (any, error) {

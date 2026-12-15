@@ -61,12 +61,37 @@ func TestRelinkThumbnail(t *testing.T) {
 	}
 }
 
+func TestIndexedRelinkRechecksScanScope(t *testing.T) {
+	a := seededLibrary(t)
+	a.execSQL("UPDATE media_files SET status='missing' WHERE id=1")
+	old, target := a.get("videos/1"), a.get("videos/2")
+	merge := object{
+		"target": 2, "title": "old", "revision": old["updated_at"], "targetRevision": target["updated_at"],
+		"version": old["source_version"], "targetVersion": target["source_version"],
+	}
+	// Until the next scan, previously indexed files remain available for playback.
+	a.call("PATCH", "libraries/2", object{"folders": []object{{"id": 2, "include_subfolders": false}}})
+	a.checkVideos("root=2&available=1", 2, 2, 3)
+	a.checkVideos("root=2&available=1&relink=1", 1, 3)
+	a.request("POST", "videos/1/relink", merge, 409)
+	a.checkVideos("status=missing", 1, 1)
+	a.call("PATCH", "libraries/2", object{"folders": []object{{"id": 2, "include_subfolders": true}}})
+	a.call("PATCH", "libraries/2", object{"ignore_patterns": []string{"**/events/"}})
+	a.checkVideos("root=2&available=1", 2, 2, 3)
+	a.checkVideos("root=2&available=1&relink=1&limit=1", 1, 3)
+	a.request("POST", "videos/1/relink", merge, 409)
+	a.checkVideos("status=missing", 1, 1)
+	a.call("PATCH", "libraries/2", object{"ignore_patterns": []string{"oth?r.mp4"}})
+	a.checkVideos("root=2&available=1&relink=1", 1, 2)
+	a.call("POST", "videos/1/relink", merge)
+}
+
 func TestRelinkCandidates(t *testing.T) {
 	a := seededLibrary(t)
 	const endpoint = "videos/1/relink-candidates"
 	a.request("GET", endpoint, nil, 404)
 	a.execSQL("UPDATE media_files SET status='missing' WHERE id=1")
-	a.call("POST", "roots/2/move", object{"from_library_id": 2, "library_id": 1})
+	a.moveFolder(2, 2, 1)
 	// Even an exact match in a different library must not be suggested.
 	a.execSQL("UPDATE media_files SET size_bytes=12,duration_ms=183251,width=1920,height=1080,modified_at=1")
 	a.execSQL("UPDATE media_files SET modified_at=2 WHERE id=3")
@@ -87,6 +112,12 @@ func TestRelinkCandidates(t *testing.T) {
 	}
 	check("", 3, 6, 2, 3)
 	check("?limit=1&offset=1", 3, 2)
+	a.execSQL("UPDATE media_roots SET include_subfolders=0 WHERE id=2")
+	check("", 2, 6, 3)
+	a.execSQL("UPDATE media_roots SET include_subfolders=1 WHERE id=2")
+	a.call("PATCH", "libraries/1", object{"ignore_patterns": []string{"events/same.*"}})
+	check("?limit=1&offset=1", 2, 3)
+	a.call("PATCH", "libraries/1", object{"ignore_patterns": []string{}})
 	a.execSQL("UPDATE media_files SET modified_at=2 WHERE id=6")
 	check("", 3, 2, 6, 3)
 	a.execSQL("UPDATE media_files SET size_bytes=13 WHERE id=6")

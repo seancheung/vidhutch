@@ -48,9 +48,9 @@ function App() {
   }, [])
   useEffect(() => {
     const stream = new EventSource('/api/events')
-    stream.onmessage = () => {
+    stream.onmessage = (event) => {
       setOnline(true)
-      void refresh()
+      void refresh(JSON.parse(event.data).resources)
     }
     stream.onerror = () => setOnline(false)
     return () => stream.close()

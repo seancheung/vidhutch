@@ -55,12 +55,13 @@ makeClip(clip, 'testsrc2=size=320x180:rate=24:duration=16')
 for (let i = 0; i < 16; i++)
   copyFileSync(clip, join(roots[i % 2], (i ? 'B' + String(i).padStart(2, '0') : zh.home) + suffix))
 copyFileSync(clip, join(roots[1], 'A #1%' + suffix))
-const base = 'http://127.0.0.1:18769'
+const address = process.env.TEST_HLS ? '127.0.0.1:18770' : '127.0.0.1:18769'
+const base = 'http://' + address
 const server = spawn(
   resolve(process.argv[2] || 'bin/vidhutch'),
   [
     '-listen',
-    '127.0.0.1:18769',
+    address,
     '-data',
     join(dir, 'data'),
     '-cache',
@@ -105,7 +106,9 @@ async function run() {
   })
   page = await context.newPage()
   page.setDefaultTimeout(15000)
+  let expectedConflict
   page.on('console', (m) => {
+    if (expectedConflict && m.location().url === expectedConflict && m.text().includes('409')) return
     if (['error', 'warning'].includes(m.type())) {
       console.log('console', m.text(), m.location())
       if (m.type() === 'error') errors.push(m.text())
@@ -117,6 +120,19 @@ async function run() {
   })
   const role = (role, name, scope = page) => scope.getByRole(role, { name, exact: true })
   const click = async (name, scope) => role('button', name, scope).first().click()
+  const checkConflict = async (path, button, scope) => {
+    expectedConflict = base + '/api' + path
+    try {
+      const response = page.waitForResponse(
+        (r) => r.url() === expectedConflict && r.request().method() !== 'GET',
+      )
+      await click(button, scope)
+      assert.equal((await response).status(), 409)
+      await scope.getByText(en['error.conflict']).waitFor()
+    } finally {
+      expectedConflict = undefined
+    }
+  }
   const nav = async (label) => role('link', label, page.locator('nav')).click()
   const heading = (name) => page.getByRole('heading', { name, level: 1, exact: true })
   const videoAction = async (label) => {
@@ -1376,7 +1392,7 @@ async function run() {
       getComputedStyle(el).objectFit,
       getComputedStyle(el.parentElement).borderRadius,
     ]),
-    ['cover', '4px'],
+    ['cover', '2px'],
   )
   const markerURL = await markerImage.evaluate((el) => el.currentSrc)
   assert.equal((await fetch(markerURL)).headers.get('content-type'), 'image/jpeg')
@@ -1427,6 +1443,24 @@ async function run() {
     assert.equal(await generateMarkerImage.isChecked(), true)
     await click(en.cancel, dialog)
     await dialog.waitFor({ state: 'hidden' })
+    // A concurrent time edit must survive saving an older rename form.
+    await click(en.more + ' · Marker 2', secondMarker)
+    await role('menuitem', en.editMarker).click()
+    await dialog.getByLabel(en.name).fill('Stale rename')
+    const videoPath = '/videos/' + original.id
+    const snapshot = await api(videoPath)
+    const second = snapshot.markers.find((m) => m.name === 'Marker 2')
+    const markerPath = videoPath + '/markers/' + second.id
+    await api(
+      markerPath,
+      { version: snapshot.source_version, revision: second.updated_at, position_ms: 7250 },
+      'PATCH',
+    )
+    await secondMarker.getByText('00:07.250').waitFor()
+    await checkConflict(markerPath, en.save, dialog)
+    assert.equal((await api(videoPath)).markers.find((m) => m.id === second.id).position_ms, 7250)
+    await click(en.cancel, dialog)
+    await dialog.waitFor({ state: 'hidden' })
     await click(en.more + ' · Marker 2', secondMarker)
     await role('menuitem', en.deleteMarker).click()
     await click(en.delete, dialog)
@@ -1462,6 +1496,15 @@ async function run() {
   assert.notEqual((await api('/videos/' + original.id)).thumbnail_url, uploaded.thumbnail_url)
   assert.equal((await api('/playback/sessions'))[0].id, sid)
   await page.locator('video').evaluate((v) => v.play())
+  // Alternate native media controls with the app's own toggle.
+  const screen = (action) => page.locator('.vh-screen[aria-label="' + en['player.' + action] + '"]')
+  await screen('pause').click()
+  await screen('play').click()
+  await screen('pause').waitFor()
+  await page.locator('video').evaluate((v) => v.pause())
+  await screen('play').click()
+  await screen('pause').waitFor()
+  assert.equal(await page.locator('video').evaluate((v) => v.paused), false)
   await addMarker()
   assert.equal(await generateMarkerImage.isChecked(), false)
   await dialog.getByLabel(en.name).fill('Keep this draft')
@@ -1621,6 +1664,11 @@ async function run() {
     await bulk
       .getByText(en['lib.clearMissingHint.other'].replace('{count}', '2').replace('{name}', movies.name))
       .waitFor()
+    // The list refreshes over SSE, but the open confirmation must not.
+    await api('/videos/' + src.id, { title: 'Updated while confirming' }, 'PATCH')
+    await row(renamed).getByText('Updated while confirming').waitFor()
+    await checkConflict('/libraries/' + movies.id + '/missing', clear, bulk)
+    assert.ok(await role('button', clear, bulk).isDisabled())
     await click(en.cancel, bulk)
     await bulk.waitFor({ state: 'hidden' })
     assert.equal((await api('/videos?status=missing')).total, 2)
@@ -1677,11 +1725,57 @@ async function run() {
   const combined = '/videos?library=' + movies.id + '&root=' + empty.id
   assert.equal((await api(combined)).total, 18)
   assert.equal((await api(combined + '&favorite=1')).total, 1)
+  const moveRoot = async (root, from, to) =>
+    api('/roots/' + root.id + '/move', {
+      from_library_id: from.id,
+      library_id: to.id,
+      revision: (await api('/libraries/' + from.id)).updated_at,
+    })
+  const move = role('dialog', en['lib.move'])
+  const staleSource = await openLibrary(trips)
+  await click(en['lib.move'], staleSource)
+  await move.waitFor()
+  await moveRoot(home, movies, trips)
+  await move.getByText(en['error.conflict']).waitFor()
+  assert.ok(await role('button', en['lib.moveAction'], move).isDisabled())
+  await click(en.cancel, move)
+  await move.waitFor({ state: 'hidden' })
+  assert.ok(await role('button', en.save, staleSource).isDisabled())
+  await click(en.cancel, staleSource)
+  await staleSource.waitFor({ state: 'hidden' })
+  await moveRoot(home, trips, movies)
+  await page.reload()
+  // Commit another move before the first response reaches the draft. The
+  // editor must keep the revision from its own move even after refetching.
+  const racingSource = await openLibrary(trips)
+  await racingSource.getByLabel(en['lib.name']).fill('Earlier draft')
+  await click(en['lib.move'], racingSource)
+  await role('combobox', en['lib.destination'], move).click()
+  await role('option', movies.name).click()
+  await page.route(
+    base + '/api/roots/' + empty.id + '/move',
+    async (route) => {
+      const response = await route.fetch()
+      assert.ok(response.ok())
+      await moveRoot(home, movies, trips)
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+  await click(en['lib.moveAction'], move)
+  await move.waitFor({ state: 'hidden' })
+  await racingSource.getByText(en['error.conflict']).waitFor()
+  assert.equal(await racingSource.getByLabel(en['lib.name']).inputValue(), 'Earlier draft')
+  assert.ok(await role('button', en.save, racingSource).isDisabled())
+  await click(en.cancel, racingSource)
+  await racingSource.waitFor({ state: 'hidden' })
+  await moveRoot(home, trips, movies)
+  await moveRoot(empty, movies, trips)
+  await page.reload()
   const source = await openLibrary(trips)
   await source.getByLabel(en['lib.name']).fill('Draft')
   const beforeMoveHeight = await dialogHeight(source)
   await click(en['lib.move'], source)
-  const move = role('dialog', en['lib.move'])
   await role('combobox', en['lib.destination'], move).click()
   await role('option', movies.name).click()
   await click(en['lib.moveAction'], move)
@@ -1689,6 +1783,7 @@ async function run() {
   await source.getByText(en['lib.emptyFolders']).waitFor()
   assert.equal(await dialogHeight(source), beforeMoveHeight)
   assert.equal(await source.getByLabel(en['lib.name']).inputValue(), 'Draft')
+  assert.ok(await role('button', en.save, source).isEnabled())
   await click(en.cancel, source)
   await source.waitFor({ state: 'hidden' })
   await checkBinding(movies)

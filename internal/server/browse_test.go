@@ -77,6 +77,19 @@ func TestIgnorePatternsApplyToRelinking(t *testing.T) {
 	}
 }
 
+func TestBrowseExcludesSubfoldersOutsideScanScope(t *testing.T) {
+	a := seededLibrary(t)
+	a.call("PATCH", "libraries/2", object{"folders": []object{{"id": 2, "include_subfolders": false}}})
+	top := a.get("roots/2/browse")
+	files := top["files"].([]any)
+	if len(top["directories"].([]any)) != 0 || len(files) != 1 || files[0] != "other.mp4" {
+		t.Fatal(top)
+	}
+	a.get("roots/2/candidate?path=other.mp4")
+	a.request("GET", "roots/2/browse?dir=events", nil, 400)
+	a.request("GET", "roots/2/candidate?path=events/same.mp4", nil, 400)
+}
+
 func binding(old, candidate object, root int) object {
 	return object{"root_id": root, "relative_path": candidate["relative_path"], "size_bytes": candidate["size_bytes"],
 		"modified_at": candidate["modified_at"], "revision": old["updated_at"], "version": old["source_version"]}
@@ -179,7 +192,10 @@ func testUnindexedBind(t *testing.T, mode string, preserve bool) {
 	data = binding(old, candidate, 4)
 	a.call("PATCH", "libraries/4", object{"folders": []object{{"id": 4, "enabled": false}}})
 	a.request("POST", "videos/1/bind", data, 409)
-	a.call("PATCH", "libraries/4", object{"folders": []object{{"id": 4, "enabled": true}}})
+	// A nested candidate that was valid at preview may be excluded before binding.
+	a.call("PATCH", "libraries/4", object{"folders": []object{{"id": 4, "enabled": true, "include_subfolders": false}}})
+	a.request("POST", "videos/1/bind", data, 400)
+	a.call("PATCH", "libraries/4", object{"folders": []object{{"id": 4, "include_subfolders": true}}})
 	unchanged()
 	bound := a.call("POST", "videos/1/bind", data)
 	if bound["status"] != "pending" || bound["id"] != float64(1) || bound["title"] != "Preserved" || bound["media_root_id"] != float64(4) ||

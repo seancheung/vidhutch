@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/png"
 	"net/url"
@@ -253,6 +254,51 @@ func TestDirectoryPickerAndAtomicLibraryEdits(t *testing.T) {
 	}
 }
 
+func (a *libraryAPI) moveFolder(root, from, to int) object {
+	a.Helper()
+	revision := a.get(fmt.Sprintf("libraries/%d", from))["updated_at"]
+	return a.call("POST", fmt.Sprintf("roots/%d/move", root), object{
+		"from_library_id": from, "library_id": to, "revision": revision,
+	})
+}
+
+func TestMoveFencesConcurrentFolderChanges(t *testing.T) {
+	a := seededLibrary(t)
+	a.seedMarkerThumbnail(2)
+	a.seedMarkerThumbnail(4)
+	if err := a.app.queue.UploadThumbnail(4, []byte("image"), "jpeg", 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	draft := a.get("libraries/1")
+	a.request("POST", "roots/1/move", object{"from_library_id": 1, "library_id": 3}, 400)
+
+	// A second editor adds folder 2 while the move dialog is open.
+	a.moveFolder(2, 2, 1)
+	before := a.cards()
+	a.request("POST", "roots/1/move", object{
+		"from_library_id": 1, "library_id": 3, "revision": draft["updated_at"],
+	}, 409)
+	if !reflect.DeepEqual(a.cards(), before) {
+		t.Fatal("rejected move changed source or destination")
+	}
+	a.checkVideos("library=1", 4, 2, 6, 3, 1)
+
+	// The move succeeds after reopening. Another folder arrives after the
+	// commit but before the editor can save its remaining local changes.
+	moved := a.moveFolder(1, 1, 3)
+	if moved["revision"] != a.get("libraries/1")["updated_at"] || moved["revision"] == before[0]["updated_at"] {
+		t.Fatal("expected the source revision from the move", moved)
+	}
+	a.moveFolder(3, 3, 1)
+	a.request("PATCH", "libraries/1", object{
+		"revision": moved["revision"], "folders": []object{{"id": 2}},
+	}, 409)
+	a.checkVideos("library=1", 4, 2, 4, 3, 5)
+	a.request("GET", "videos/2/markers/2/thumbnail", nil, 200)
+	a.request("GET", "videos/4/markers/4/thumbnail", nil, 200)
+	a.request("GET", "videos/4/thumbnail", nil, 200)
+}
+
 func TestMovePreservesRecordsAndRemovalIsPermanent(t *testing.T) {
 	a := seededLibrary(t)
 	a.call("PATCH", "libraries/1", object{"folders": []object{{"id": 1, "external_playback_prefix": "ftp://server/path to/share"}}})
@@ -261,8 +307,9 @@ func TestMovePreservesRecordsAndRemovalIsPermanent(t *testing.T) {
 	const ext = "videos/1/external-start?marker_id=1"
 	start := a.get(ext)
 	original := a.request("GET", "videos/1/file", nil, 200).Body.Bytes()
-	a.call("POST", "roots/1/move", object{"from_library_id": 1, "library_id": 2})
-	a.request("POST", "roots/1/move", object{"from_library_id": 1, "library_id": 3}, 409)
+	moved := a.moveFolder(1, 1, 2)
+	a.request("POST", "roots/1/move", object{"from_library_id": 1, "library_id": 3, "revision": moved["revision"]}, 409)
+	a.call("PATCH", "libraries/1", object{"name": "Draft", "folders": []object{}, "revision": moved["revision"]})
 	if got := a.get(ext); !reflect.DeepEqual(got, start) || got["start_ms"] != float64(123) || got["media_root_id"] != float64(1) {
 		t.Fatal(got)
 	}
@@ -328,7 +375,7 @@ func TestRemovalDeletesOwnedRecordsAndThumbnails(t *testing.T) {
 	for _, action := range []string{"remove folder", "delete library"} {
 		t.Run(action, func(t *testing.T) {
 			a := seededLibrary(t)
-			a.call("POST", "roots/3/move", object{"from_library_id": 3, "library_id": 1})
+			a.moveFolder(3, 3, 1)
 			a.call("PATCH", "videos/1", object{"tags": []string{"Shared", "Only here"}})
 			a.call("PATCH", "videos/2", object{"tags": []string{"Shared"}})
 			for _, video := range []int64{1, 2, 4} {

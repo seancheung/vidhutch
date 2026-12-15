@@ -71,6 +71,7 @@ class Media extends EventTarget {
   src = ''
   currentTime = 0
   readyState = 2
+  paused = true
   error: null | { code: number } = null
   seekable = { start: () => 0.2, end: () => 30, length: 1 }
   buffered = this.seekable
@@ -89,10 +90,14 @@ class Media extends EventTarget {
     if (this.src) this.dispatchEvent(new Event('loadedmetadata'))
   }
   play() {
+    this.paused = false
+    this.dispatchEvent(new Event('play'))
     this.dispatchEvent(new Event('playing'))
     return Promise.resolve()
   }
   pause() {
+    if (this.paused) return
+    this.paused = true
     this.dispatchEvent(new Event('pause'))
   }
 }
@@ -107,6 +112,72 @@ function response(id: string, source_anchor_ms: number) {
     url: '/media/' + id,
   })
 }
+
+it('keeps controls and idle release in sync with native pause and play', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', globalThis)
+  const released = vi.fn()
+  vi.stubGlobal('fetch', async (_: string, options: RequestInit) => {
+    if (options.method === 'DELETE') released()
+    return response('direct', 0)
+  })
+  const el = new Media()
+  let state = initial
+  const player = new Controller(el as unknown as HTMLVideoElement, sample, (s) => {
+    state = s
+  })
+  try {
+    player.resume()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(state.playing).toBe(true)
+    el.pause()
+    expect(state).toMatchObject({ playing: false, playWhenReady: false })
+    player.toggle()
+    expect(state.playing).toBe(true)
+
+    player.toggle()
+    await vi.advanceTimersByTimeAsync(119000)
+    await el.play()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(state).toMatchObject({ playing: true, playWhenReady: true })
+    expect(released).not.toHaveBeenCalled()
+
+    el.pause()
+    await vi.advanceTimersByTimeAsync(119999)
+    expect(released).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(released).toHaveBeenCalledTimes(1)
+    expect(state.session).toBeUndefined()
+  } finally {
+    player.destroy()
+    vi.useRealTimers()
+  }
+})
+
+it('ignores a queued pause from the previous source during a resolution change', async () => {
+  const el = new Media()
+  vi.stubGlobal('window', globalThis)
+  vi.stubGlobal('fetch', async () => response('direct', 0))
+  let state = initial
+  const player = new Controller(el as unknown as HTMLVideoElement, sample, (s) => {
+    state = s
+  })
+  try {
+    player.resume()
+    await vi.waitFor(() => expect(state.playing).toBe(true))
+    el.readyState = 0
+    player.setResolution(720)
+    await vi.waitFor(() => expect(state.session).toBeDefined())
+    el.dispatchEvent(new Event('pause'))
+    el.readyState = 2
+    el.dispatchEvent(new Event('loadedmetadata'))
+    expect(state.playing).toBe(true)
+    el.dispatchEvent(new Event('pause'))
+    expect(state.playing).toBe(true)
+  } finally {
+    player.destroy()
+  }
+})
 
 it('retains the current frame and play intent across decode fallback, remote seeks and external playback', async () => {
   const el = new Media()

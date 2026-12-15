@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"vidhutch/internal/imagefile"
@@ -41,7 +41,7 @@ type Server struct {
 	thumbs       string
 	markerThumbs string
 	cancel       context.CancelFunc
-	changes      atomic.Uint64
+	changes      changeLog
 }
 
 func New(opt Options) (*Server, error) {
@@ -67,12 +67,12 @@ func New(opt Options) (*Server, error) {
 		s.db.Close()
 		return nil, err
 	}
-	s.player, err = playback.New(filepath.Join(opt.Cache, "hls"), s.source, s.config, s.notify)
+	s.player, err = playback.New(filepath.Join(opt.Cache, "hls"), s.source, s.config, func() { s.changes.notify("playback") })
 	if err != nil {
 		s.db.Close()
 		return nil, err
 	}
-	s.queue = queue.New(s.db, s.thumbs, s.markerThumbs, s.player.Active, s.notify)
+	s.queue = queue.New(s.db, s.thumbs, s.markerThumbs, s.player.Active, func() { s.changes.notify("queue") })
 	s.queue.SetAllowedFolder(s.allowedFolder)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
@@ -131,6 +131,7 @@ func (s *Server) routes() {
 		"GET /api/libraries/{id}":                  s.library,
 		"PATCH /api/libraries/{id}":                s.saveLibrary,
 		"DELETE /api/libraries/{id}":               s.deleteLibrary,
+		"GET /api/libraries/{id}/missing":          s.previewMissing,
 		"DELETE /api/libraries/{id}/missing":       s.clearMissing,
 		"POST /api/titles/validate":                s.validateTitleRules,
 		"POST /api/libraries/{id}/titles/extract":  s.libraryTitles,
@@ -168,7 +169,11 @@ func (s *Server) routes() {
 				return
 			}
 			if r.Method != "GET" && r.Method != "HEAD" && r.URL.Path != "/api/roots/preview" && r.URL.Path != "/api/titles/validate" {
-				s.notify()
+				if r.URL.Path == "/api/settings" {
+					s.changes.notify("settings")
+				} else {
+					s.changes.notify("catalog")
+				}
 			}
 			respond(w, http.StatusOK, val)
 		})
@@ -323,10 +328,42 @@ func number(raw string) int64 {
 	return n
 }
 func id(r *http.Request) int64 { return number(r.PathValue("id")) }
-func (s *Server) notify()      { s.changes.Add(1) }
 
-// Events are coalesced invalidations. One snapshot refetch covers every
-// committed change through the advertised revision, including reconnects.
+// Keep only the last revision per resource. Each browser has its own
+// cursor, so a fast reader cannot consume another reader's notifications.
+type changeLog struct {
+	mu       sync.Mutex
+	revision uint64
+	latest   map[string]uint64
+}
+
+type changeEvent struct {
+	Revision  uint64   `json:"revision"`
+	Resources []string `json:"resources,omitempty"`
+}
+
+func (log *changeLog) notify(resource string) {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	if log.latest == nil {
+		log.latest = make(map[string]uint64)
+	}
+	log.revision++
+	log.latest[resource] = log.revision
+}
+
+func (log *changeLog) since(last uint64) changeEvent {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	event := changeEvent{Revision: log.revision}
+	for resource, revision := range log.latest {
+		if revision > last {
+			event.Resources = append(event.Resources, resource)
+		}
+	}
+	return event
+}
+
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -335,10 +372,15 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	defer tick.Stop()
 	var last uint64
 	for n := 0; ; n++ {
-		version := s.changes.Load()
-		if n == 0 || version != last {
-			fmt.Fprintf(w, "id: %d\ndata: {\"revision\":%d}\n\n", version, version)
-			last = version
+		event := s.changes.since(last)
+		if n == 0 || event.Revision != last {
+			if n == 0 {
+				// Initial connections and reconnects require a full refresh.
+				event.Resources = nil
+			}
+			data, _ := json.Marshal(event)
+			fmt.Fprintf(w, "id: %d\ndata: %s\n\n", event.Revision, data)
+			last = event.Revision
 		} else if n%30 == 0 {
 			fmt.Fprint(w, ": keepalive\n\n")
 		}

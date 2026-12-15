@@ -162,3 +162,38 @@ func TestScanThumbnailsWithPendingProbe(t *testing.T) {
 	scanRoot(t, q, 1)
 	expect(t, value[int](t, q, "SELECT count(*) FROM jobs WHERE type='thumbnail' AND status='queued'"), 1)
 }
+
+func TestClearThumbnailsWithRelinkProbes(t *testing.T) {
+	q, home := fixture(t)
+	other := t.TempDir()
+	stmt(t, q, "INSERT INTO media_libraries(name,created_at,updated_at) VALUES('Other',1,1)")
+	stmt(t, q, "INSERT INTO media_roots(library_id,name,path) VALUES(2,'Other',?)", other)
+	stmt(t, q, "UPDATE media_libraries SET thumbnail_mode='auto'")
+	for i, file := range []struct {
+		dir, name string
+		root      int64
+	}{{home, "a.mp4", 1}, {home, "b.mp4", 1}, {other, "c.mp4", 2}} {
+		ramp(t, filepath.Join(file.dir, file.name))
+		stmt(t, q, `INSERT INTO media_files(media_root_id,relative_path,filename,size_bytes,modified_at,source_version,status)
+			VALUES(1,'old-'||?1,'old-'||?1,0,0,'old','missing')`, file.name)
+		stmt(t, q, `INSERT INTO videos(media_file_id,title,created_at,updated_at)
+			SELECT id,filename,1,1 FROM media_files WHERE relative_path='old-'||?`, file.name)
+		c, err := q.Preview(t.Context(), file.root, file.name)
+		check(t, err)
+		check(t, q.Bind(t.Context(), int64(i+1), Binding{Root: file.root, Relative: file.name,
+			Revision: 1, Version: "old", Size: &c.Size, Modified: &c.Modified}))
+	}
+	// Clear with one running and one queued probe. Analysis should finish
+	// for every file, but only the other library should generate a thumbnail.
+	running := next(t, q, "probe")
+	check(t, q.ClearThumbnails(1))
+	q.execute(t.Context(), running)
+	run(t, q, "probe", "completed")
+	run(t, q, "probe", "completed")
+	expect(t, value[int](t, q, "SELECT count(*) FROM media_files WHERE status='ready'"), 3)
+	const count = "SELECT count(*) FROM jobs WHERE type='thumbnail'"
+	expect(t, value[int](t, q, count), 1)
+	expect(t, next(t, q, "thumbnail").root, int64(2))
+	scanRoot(t, q, 1)
+	expect(t, value[int](t, q, count), 3)
+}

@@ -28,7 +28,9 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            tests/package-lock.json
       - name: Test server and web application
         run: |
           sudo apt-get update
@@ -36,7 +38,15 @@ jobs:
           npm ci --prefix web
           npm test --prefix web
           npm run build --prefix web
+          go vet ./...
           go test ./...
+      - name: Test direct playback and HLS in Chrome
+        timeout-minutes: 10
+        run: |
+          npm ci --prefix tests
+          go build -o bin/vidhutch ./cmd/vidhutch
+          node tests/browser.cjs
+          TEST_HLS=1 node tests/browser.cjs
       - uses: docker/metadata-action@v6
         id: meta
         with:
